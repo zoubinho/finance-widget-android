@@ -1,0 +1,362 @@
+package dev.marketwidget.widget
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
+import androidx.glance.GlanceModifier
+import androidx.glance.GlanceTheme
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.action.actionParametersOf
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.appWidgetBackground
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import dev.marketwidget.R
+import dev.marketwidget.app.MainActivity
+import dev.marketwidget.model.ChartRange
+import dev.marketwidget.model.PriceSeries
+import dev.marketwidget.model.Quote
+import kotlin.math.roundToInt
+import androidx.glance.color.ColorProvider as dayNight
+
+// ---- constants ----
+
+private val Pad = 12.dp
+private val Gap = 6.dp
+private val HeaderHeight = 36.dp
+private val PriceHeight = 30.dp
+private val ChipsHeight = 26.dp
+private val StatsHeight = 30.dp
+
+private object MarketColors {
+    val Up: ColorProvider = dayNight(day = Color(0xFF137333), night = Color(0xFF81C995))
+    val Down: ColorProvider = dayNight(day = Color(0xFFC5221F), night = Color(0xFFF28B82))
+
+    // Chart bitmaps are baked once, so use mid-tones that read on light and dark backgrounds.
+    const val CHART_UP = 0xFF34A853.toInt()
+    const val CHART_DOWN = 0xFFEA4335.toInt()
+    const val CHART_BASELINE = 0x99888888.toInt()
+}
+
+@Composable
+private fun changeColor(value: Double?): ColorProvider = when {
+    value == null || value == 0.0 -> GlanceTheme.colors.onSurfaceVariant
+    value > 0 -> MarketColors.Up
+    else -> MarketColors.Down
+}
+
+@Composable
+private fun rootModifier(padding: Dp = Pad): GlanceModifier = GlanceModifier
+    .fillMaxSize()
+    .appWidgetBackground()
+    .background(GlanceTheme.colors.widgetBackground)
+    .cornerRadius(android.R.dimen.system_app_widget_background_radius)
+    .padding(padding)
+
+private fun style(color: ColorProvider, size: TextUnit, bold: Boolean = false) =
+    TextStyle(color = color, fontSize = size, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+
+// ---- entry ----
+
+@Composable
+fun MarketWidgetContent(model: WidgetModel) {
+    val size = LocalSize.current
+    if (model.rows.isEmpty()) {
+        EmptyState()
+        return
+    }
+    when (WidgetLayout.bucketFor(size)) {
+        LayoutBucket.SMALL -> SmallLayout(model, size)
+        LayoutBucket.TALL -> TallLayout(model, size)
+        LayoutBucket.WIDE -> WideLayout(model, size)
+    }
+}
+
+// ---- layouts ----
+
+/** ~2x2: symbol, price, % change, 1D sparkline. Tapping anywhere cycles to the next symbol. */
+@Composable
+private fun SmallLayout(model: WidgetModel, size: DpSize) {
+    val c = GlanceTheme.colors
+    val q = model.focused
+    val sym = model.focusedSymbol.orEmpty()
+    val pad = 10.dp
+    val sparkHeight = (size.height - pad * 2 - 20.dp - 28.dp).coerceAtLeast(24.dp)
+
+    Column(rootModifier(pad).clickable(actionRunCallback<CycleSymbolAction>())) {
+        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(sym, style = style(c.onSurface, 13.sp, bold = true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
+            Text(Format.percent(q?.changePercent), style = style(changeColor(q?.change), 12.sp, bold = true), maxLines = 1)
+        }
+        Text(Format.price(sym, q?.price), style = style(c.onSurface, 20.sp, bold = true), maxLines = 1)
+        ChartImage(
+            series = model.sparkline,
+            quote = q,
+            width = size.width - pad * 2,
+            height = sparkHeight,
+            modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+        )
+    }
+}
+
+/** Narrow and tall (cover screen): focus panel on top, scrollable list below. */
+@Composable
+private fun TallLayout(model: WidgetModel, size: DpSize) {
+    val contentWidth = size.width - Pad * 2
+    val showStats = size.height >= 360.dp
+    val fixed = HeaderHeight + PriceHeight + ChipsHeight + Gap * 3 + (if (showStats) StatsHeight + Gap else 0.dp)
+    val chartHeight = (size.height * 0.5f - fixed).coerceIn(48.dp, 160.dp)
+
+    // Glance caps a Column at 10 children, so gaps are top padding rather than Spacers.
+    Column(rootModifier()) {
+        FocusHeader(model)
+        PriceLine(model, large = contentWidth >= 240.dp)
+        Box(GlanceModifier.fillMaxWidth().padding(top = Gap)) {
+            ChartImage(model.series, model.focused, contentWidth, chartHeight, GlanceModifier.fillMaxWidth().height(chartHeight))
+        }
+        RangeChips(model.range, GlanceModifier.padding(top = Gap))
+        if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
+        Box(GlanceModifier.fillMaxWidth().defaultWeight().padding(top = Gap)) {
+            WatchList(model, GlanceModifier.fillMaxSize())
+        }
+    }
+}
+
+/** Wide (unfolded): focus panel on the left (~60%), list on the right. */
+@Composable
+private fun WideLayout(model: WidgetModel, size: DpSize) {
+    val listWidth = size.width * 0.4f - Pad
+    val focusWidth = size.width - Pad * 2 - listWidth - 10.dp
+    val showStats = size.height >= 260.dp
+    val fixed = HeaderHeight + PriceHeight + ChipsHeight + Gap * 3 + (if (showStats) StatsHeight + Gap else 0.dp)
+    val chartHeight = (size.height - Pad * 2 - fixed).coerceAtLeast(40.dp)
+
+    Row(rootModifier()) {
+        Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
+            FocusHeader(model)
+            PriceLine(model, large = true)
+            Spacer(GlanceModifier.height(Gap))
+            // Takes whatever height is left, so a widget taller than its bucket still fills.
+            ChartImage(model.series, model.focused, focusWidth, chartHeight, GlanceModifier.fillMaxWidth().defaultWeight())
+            RangeChips(model.range, GlanceModifier.padding(top = Gap))
+            if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
+        }
+        Spacer(GlanceModifier.width(10.dp))
+        WatchList(model, GlanceModifier.width(listWidth).fillMaxHeight())
+    }
+}
+
+@Composable
+private fun EmptyState() {
+    val c = GlanceTheme.colors
+    Column(
+        rootModifier(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Watchlist is empty", style = style(c.onSurface, 14.sp, bold = true))
+        Spacer(GlanceModifier.height(8.dp))
+        SettingsButton()
+    }
+}
+
+// ---- focus panel pieces ----
+
+@Composable
+private fun FocusHeader(model: WidgetModel) {
+    val c = GlanceTheme.colors
+    val q = model.focused
+    val subtitle = listOfNotNull(q?.shortName, q?.currency).joinToString(" · ").ifEmpty { Format.MISSING }
+    val asOf = model.asOfMillis?.let { (if (model.isDemo) "demo · " else "as of ") + Format.time(it) }.orEmpty()
+
+    Row(GlanceModifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {
+        Column(GlanceModifier.defaultWeight()) {
+            Text(model.focusedSymbol ?: Format.MISSING, style = style(c.onSurface, 16.sp, bold = true), maxLines = 1)
+            Text(subtitle, style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
+        }
+        Text(asOf, style = style(c.onSurfaceVariant, 10.sp), maxLines = 1)
+        SettingsButton()
+    }
+}
+
+/** The only widget element allowed to open an activity. */
+@Composable
+private fun SettingsButton() {
+    Image(
+        provider = ImageProvider(R.drawable.ic_edit),
+        contentDescription = "Edit watchlist",
+        colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
+        modifier = GlanceModifier
+            .size(32.dp)
+            .cornerRadius(16.dp)
+            .clickable(actionStartActivity<MainActivity>())
+            .padding(7.dp),
+    )
+}
+
+@Composable
+private fun PriceLine(model: WidgetModel, large: Boolean) {
+    val c = GlanceTheme.colors
+    val q = model.focused
+    val sym = model.focusedSymbol.orEmpty()
+    val color = changeColor(q?.change)
+    Row(GlanceModifier.fillMaxWidth().height(PriceHeight), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            Format.price(sym, q?.price),
+            style = style(c.onSurface, if (large) 24.sp else 20.sp, bold = true),
+            maxLines = 1,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        Column(horizontalAlignment = Alignment.End) {
+            Text(Format.percent(q?.changePercent), style = style(color, 13.sp, bold = true), maxLines = 1)
+            Text(Format.change(sym, q?.change), style = style(color, 11.sp), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun RangeChips(selected: ChartRange, modifier: GlanceModifier = GlanceModifier) {
+    val c = GlanceTheme.colors
+    Row(modifier.fillMaxWidth().height(ChipsHeight + Gap), verticalAlignment = Alignment.CenterVertically) {
+        ChartRange.entries.forEachIndexed { i, range ->
+            val isSelected = range == selected
+            val base = GlanceModifier
+                .defaultWeight()
+                .height(ChipsHeight)
+                .cornerRadius(13.dp)
+            Box(
+                modifier = (if (isSelected) base.background(c.primary) else base)
+                    .clickable(actionRunCallback<SetRangeAction>(actionParametersOf(WidgetParams.Range to range.name))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    range.label,
+                    style = style(if (isSelected) c.onPrimary else c.onSurfaceVariant, 12.sp, bold = isSelected),
+                    maxLines = 1,
+                )
+            }
+            if (i < ChartRange.entries.lastIndex) Spacer(GlanceModifier.width(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun Stats(model: WidgetModel, modifier: GlanceModifier = GlanceModifier) {
+    val q = model.focused
+    val sym = model.focusedSymbol.orEmpty()
+    Row(modifier.fillMaxWidth().height(StatsHeight + Gap)) {
+        Stat("Day", Format.range(sym, q?.dayLow, q?.dayHigh), GlanceModifier.defaultWeight())
+        Stat("52W", Format.range(sym, q?.fiftyTwoWeekLow, q?.fiftyTwoWeekHigh), GlanceModifier.defaultWeight())
+        Stat("Vol", Format.volume(q?.volume), GlanceModifier.defaultWeight())
+    }
+}
+
+@Composable
+private fun Stat(label: String, value: String, modifier: GlanceModifier) {
+    val c = GlanceTheme.colors
+    Column(modifier) {
+        Text(label, style = style(c.onSurfaceVariant, 10.sp), maxLines = 1)
+        Text(value, style = style(c.onSurface, 11.sp), maxLines = 1)
+    }
+}
+
+@Composable
+private fun ChartImage(series: PriceSeries?, quote: Quote?, width: Dp, height: Dp, modifier: GlanceModifier) {
+    if (series == null || series.points.size < 2) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("No chart data", style = style(GlanceTheme.colors.onSurfaceVariant, 11.sp))
+        }
+        return
+    }
+    val density = LocalContext.current.resources.displayMetrics.density
+    val widthPx = (width.value * density).roundToInt()
+    val heightPx = (height.value * density).roundToInt()
+    val up = series.isUp(quote)
+    val bitmap = remember(series, widthPx, heightPx, up) {
+        ChartRenderer.render(
+            values = series.points.map { it.close },
+            baseline = series.baseline,
+            widthPx = widthPx,
+            heightPx = heightPx,
+            density = density,
+            lineColor = if (up) MarketColors.CHART_UP else MarketColors.CHART_DOWN,
+            baselineColor = MarketColors.CHART_BASELINE,
+        )
+    }
+    Image(
+        provider = ImageProvider(bitmap),
+        contentDescription = "${series.symbol} ${series.range.label} chart",
+        modifier = modifier,
+        contentScale = ContentScale.FillBounds,
+    )
+}
+
+// ---- list ----
+
+@Composable
+private fun WatchList(model: WidgetModel, modifier: GlanceModifier) {
+    LazyColumn(modifier) {
+        items(model.rows, itemId = { it.symbol.hashCode().toLong() }) { row ->
+            WatchRowView(row, focused = row.symbol == model.focusedSymbol)
+        }
+    }
+}
+
+@Composable
+private fun WatchRowView(row: WatchRow, focused: Boolean) {
+    val c = GlanceTheme.colors
+    val q = row.quote
+    val primaryText = if (focused) c.onSecondaryContainer else c.onSurface
+    val base = GlanceModifier.fillMaxWidth().cornerRadius(12.dp)
+    // Outer column adds a 2dp gap between rows without making the gap tappable for the wrong row.
+    Column(GlanceModifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        Row(
+            modifier = (if (focused) base.background(c.secondaryContainer) else base)
+                .clickable(actionRunCallback<SelectSymbolAction>(actionParametersOf(WidgetParams.Symbol to row.symbol)))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(GlanceModifier.defaultWeight()) {
+                Text(row.symbol, style = style(primaryText, 13.sp, bold = true), maxLines = 1)
+                Text(q?.shortName ?: Format.MISSING, style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
+            }
+            Spacer(GlanceModifier.width(6.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(Format.price(row.symbol, q?.price), style = style(primaryText, 13.sp), maxLines = 1)
+                Text(Format.percent(q?.changePercent), style = style(changeColor(q?.change), 11.sp, bold = true), maxLines = 1)
+            }
+        }
+    }
+}

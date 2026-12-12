@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Market Widget</string>
+    <string name="widget_label">Market watchlist</string>
+    <string name="widget_description">Watchlist with one instrument in focus. Tap a row to focus it.</string>
+</resources>
