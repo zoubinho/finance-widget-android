@@ -39,7 +39,10 @@ jobs:
 
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$ANDROID_HOME/ndk"
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          sudo docker image prune -af > /dev/null 2>&1 || true
           df -h /
 
       - name: Enable KVM
@@ -61,20 +64,35 @@ jobs:
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
 
       - name: Boot Pixel Fold emulator
+        timeout-minutes: 20
         run: |
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n fold -k "$AVD_IMAGE" -d pixel_fold --force
+          emulator -version | head -1
+          emulator -accel-check || true
+          df -h /
           nohup emulator -avd fold -no-window -no-audio -no-snapshot -no-boot-anim \
             -gpu swiftshader_indirect -camera-back none -camera-front none > emulator.log 2>&1 &
-          adb wait-for-device
+          EMU_PID=$!
+          booted=0
           for i in $(seq 1 90); do
-            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "::error::Emulator exited before boot"
+              tail -80 emulator.log
+              exit 1
+            fi
+            state=$(adb get-state 2>/dev/null || true)
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [ "$boot" = 1 ]; then
               echo "Booted after about $((i * 10)) s"
+              booted=1
               break
             fi
+            [ $((i % 3)) -eq 0 ] && echo "[$((i * 10)) s] adb=${state:-none} boot=${boot:-no}"
             sleep 10
           done
-          if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]; then
-            tail -50 emulator.log
+          if [ "$booted" != 1 ]; then
+            echo "::error::Emulator did not finish booting within 15 minutes"
+            tail -80 emulator.log
             exit 1
           fi
           sleep 30 # let the launcher settle
@@ -82,6 +100,7 @@ jobs:
       - name: Smoke test
         id: smoke
         continue-on-error: true
+        timeout-minutes: 15
         run: |
           mkdir -p build/smoke
           tools/widget_smoke_test.sh build/smoke 2>&1 | tee build/smoke/summary.txt
