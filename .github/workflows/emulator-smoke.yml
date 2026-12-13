@@ -108,6 +108,7 @@ jobs:
 
       - name: Publish results to smoke-results branch
         if: always()
+        timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -122,7 +123,10 @@ jobs:
             echo "date:    $(date -u +%FT%TZ)"
           } > build/smoke/run.txt
           cp emulator.log build/smoke/ 2>/dev/null || true
-          adb logcat -d 2>/dev/null | tail -20000 > build/smoke/logcat-tail.txt || true
+          # adb waits forever when no device is attached, so check first and cap every call.
+          if [ "$(timeout 10 adb get-state 2>/dev/null)" = device ]; then
+            timeout 60 adb logcat -d 2>/dev/null | tail -20000 > build/smoke/logcat-tail.txt || true
+          fi
           cd build/smoke
           git init -q -b smoke-results
           git config user.name "github-actions[bot]"

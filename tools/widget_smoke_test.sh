@@ -40,7 +40,7 @@ emu() { # emulator console command; succeeds only if the console answers OK
 }
 
 echo "== device"
-$ADB wait-for-device
+if ! timeout 120 $ADB wait-for-device; then bad "no device on adb"; exit 1; fi
 echo "      Android $($ADB shell getprop ro.build.version.release | tr -d '\r') (SDK $($ADB shell getprop ro.build.version.sdk | tr -d '\r')), $($ADB shell getprop ro.product.model | tr -d '\r')"
 echo "      $($ADB shell wm size | tr -d '\r' | tr '\n' ' ')"
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do
@@ -99,7 +99,7 @@ else
     echo "SKIP  fold/unfold (emulator console has no fold command or this is not a foldable AVD)"
 fi
 
-$ADB logcat -d '*:E' 2>/dev/null | grep -E "$PKG|Glance|AppWidget|RemoteViews" > "$OUT/logcat-errors.txt"
+timeout 60 $ADB logcat -d '*:E' 2>/dev/null | grep -E "$PKG|Glance|AppWidget|RemoteViews" > "$OUT/logcat-errors.txt"
 if [ -s "$OUT/logcat-errors.txt" ]; then
     bad "errors in logcat (logcat-errors.txt):"
     head -20 "$OUT/logcat-errors.txt" | sed 's/^/      /'
