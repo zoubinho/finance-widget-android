@@ -38,6 +38,24 @@ update signed with a different key.
 ./gradlew testDebugUnitTest
 ```
 
+## Emulator smoke test (CI)
+
+Every push to a `claude/**` branch that touches the app runs
+[`.github/workflows/emulator-smoke.yml`](.github/workflows/emulator-smoke.yml) on a KVM-enabled
+GitHub runner. It boots a Pixel Fold emulator (Android 17), installs the debug APK and runs
+[`tools/widget_smoke_test.sh`](tools/widget_smoke_test.sh): pin the widget, tap a row, tap a range
+chip, fold and unfold, check logcat. Screenshots, UI dumps and `summary.txt` for the latest run are
+force-pushed to the `smoke-results` branch and attached to the run as an artifact.
+
+The script only needs `adb`, so it also runs against your own phone or emulator:
+
+```bash
+tools/widget_smoke_test.sh build/smoke
+```
+
+The emulator runs a stock launcher, not the Pixel Launcher, with different grid sizes, so it
+does not replace the device check below.
+
 ## Phase 1 device checklist
 
 Data is **invented demo data** (the focus panel says `demo · HH:mm`).

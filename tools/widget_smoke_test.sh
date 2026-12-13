@@ -4,6 +4,7 @@
 #
 # Usage: tools/widget_smoke_test.sh [OUT_DIR] [APK]
 # Needs a booted device or emulator on adb. Works best on a foldable AVD (-d pixel_fold).
+# Writes numbered screenshots plus the matching UI dump (*.xml) for each step into OUT_DIR.
 set -uo pipefail
 
 ADB=${ADB:-adb}
@@ -17,8 +18,12 @@ mkdir -p "$OUT"
 pass=0; fail=0
 ok()   { echo "PASS  $*"; pass=$((pass + 1)); }
 bad()  { echo "FAIL  $*"; fail=$((fail + 1)); }
-shot() { $ADB exec-out screencap -p > "$OUT/$1.png"; echo "      screenshot $OUT/$1.png"; }
 dump() { $ADB shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; $ADB shell cat /sdcard/ui.xml; }
+shot() {
+    $ADB exec-out screencap -p > "$OUT/$1.png"
+    dump > "$OUT/$1.xml"
+    echo "      screenshot $1.png"
+}
 find_xy() { dump | python3 -I "$HERE/ui_find.py" "$@"; }
 has()  { find_xy "$@" >/dev/null; }
 tap()  {
@@ -26,64 +31,81 @@ tap()  {
     # shellcheck disable=SC2086
     $ADB shell input tap $xy; sleep "$WAIT"
 }
-resumed() { $ADB shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r'; }
-wait_for() { # wait_for TEXT [--contains]: poll the screen up to 20 times
+resumed() { $ADB shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r' | sed 's/^ *//'; }
+wait_for() { # wait_for TEXT [--contains]: poll the screen for up to ~20 x WAIT seconds
     for _ in $(seq 1 20); do has "$@" && return 0; sleep "$WAIT"; done; return 1
 }
+emu() { # emulator console command; succeeds only if the console answers OK
+    $ADB emu "$@" 2>&1 | tr -d '\r' | grep -qx OK
+}
 
-echo "== setup"
+echo "== device"
 $ADB wait-for-device
+echo "      Android $($ADB shell getprop ro.build.version.release | tr -d '\r') (SDK $($ADB shell getprop ro.build.version.sdk | tr -d '\r')), $($ADB shell getprop ro.product.model | tr -d '\r')"
+echo "      $($ADB shell wm size | tr -d '\r' | tr '\n' ' ')"
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do
     $ADB shell settings put global "$s" 0
 done
-$ADB install -r "$APK" >/dev/null && ok "install" || { bad "install"; exit 1; }
 $ADB shell input keyevent KEYCODE_WAKEUP; $ADB shell wm dismiss-keyguard 2>/dev/null
+$ADB logcat -c 2>/dev/null
+$ADB install -r "$APK" >/dev/null && ok "install" || { bad "install"; exit 1; }
 
 echo "== pin the widget from the app"
 $ADB shell am start -W -n "$PKG/.app.MainActivity" >/dev/null; sleep "$WAIT"
 shot 01-app
 tap "Add widget to home screen" || bad "pin button"
+sleep "$WAIT"
 shot 02-pin-dialog
-# Launcher3 / Pixel Launcher pin dialog.
-tap "Add to home screen" || tap "ADD TO HOME SCREEN" || tap "Add automatically" || bad "pin dialog button"
+# Pixel Launcher / Launcher3 pin sheet; wording differs between versions.
+if tap "Add to home screen" || tap "ADD TO HOME SCREEN" || tap "Add automatically" || tap "ADD AUTOMATICALLY"; then
+    ok "pin dialog accepted"
+else
+    bad "pin dialog button not found"
+fi
 $ADB shell input keyevent KEYCODE_HOME; sleep "$WAIT"
 
 if wait_for "^GSPC"; then ok "widget rendered (list visible)"; else bad "widget did not render"; fi
-has "failed to load" --contains && bad "Glance error layout shown"
+# Glance's error layout ("Can't show content" / "Glance App Widget Error").
+if has "show content" --contains || has "Glance App Widget Error" --contains; then bad "Glance error layout shown"; else ok "no Glance error layout"; fi
 shot 03-home
 
 echo "== tap a list row: focus changes in place"
 launcher_before=$(resumed)
+echo "      foreground: $launcher_before"
 tap "MC.PA" || bad "row MC.PA not tappable"
-if wait_for "LVMH" --contains; then ok "focus switched to MC.PA"; else bad "focus did not switch"; fi
-[ "$(resumed)" = "$launcher_before" ] && ok "no activity opened" || bad "an activity opened: $(resumed)"
+if wait_for "LVMH" --contains; then ok "focus header switched to MC.PA"; else bad "focus header did not switch"; fi
+if wait_for "MC.PA 1D chart"; then ok "chart shows MC.PA 1D"; else bad "chart did not switch to MC.PA"; fi
+[ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on row tap" || bad "an activity opened: $(resumed)"
 shot 04-focus-mcpa
 
 echo "== range chip: chart changes in place"
-tap "1Y" || bad "1Y chip"
+tap "1Y" || bad "1Y chip not tappable"
+if wait_for "MC.PA 1Y chart"; then ok "chart switched to 1Y"; else bad "chart did not switch to 1Y"; fi
+[ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on chip tap" || bad "an activity opened: $(resumed)"
 shot 05-range-1y
-python3 -I - "$OUT/04-focus-mcpa.png" "$OUT/05-range-1y.png" <<'EOF' && ok "chart changed after 1Y" || bad "screen unchanged after 1Y"
-import sys
-from PIL import Image, ImageChops
-a, b = (Image.open(p).convert("RGB") for p in sys.argv[1:3])
-sys.exit(0 if ImageChops.difference(a, b).getbbox() else 1)
-EOF
-[ "$(resumed)" = "$launcher_before" ] && ok "still on home screen after chip" || bad "an activity opened: $(resumed)"
 
 echo "== fold / unfold"
-if $ADB emu fold >/dev/null 2>&1; then
+if emu fold; then
     sleep $((WAIT * 3))
+    echo "      folded: $($ADB shell wm size | tr -d '\r' | tr '\n' ' ')"
     if wait_for "MC.PA"; then ok "widget present on cover screen"; else bad "widget missing when folded"; fi
+    has "MC.PA 1Y chart" && ok "focus and range kept when folded" || bad "focus or range lost when folded"
     shot 06-folded
-    $ADB emu unfold >/dev/null 2>&1; sleep $((WAIT * 3))
+    emu unfold || bad "unfold command"
+    sleep $((WAIT * 3))
     if wait_for "MC.PA"; then ok "widget present after unfold"; else bad "widget missing after unfold"; fi
     shot 07-unfolded
 else
-    echo "SKIP  fold (not a foldable AVD)"
+    echo "SKIP  fold/unfold (emulator console has no fold command or this is not a foldable AVD)"
 fi
 
-$ADB logcat -d -s GlanceAppWidget:E AndroidRuntime:E AppWidgetHostView:E > "$OUT/logcat-errors.txt" 2>/dev/null
-grep -qE "FATAL|Exception" "$OUT/logcat-errors.txt" && bad "errors in logcat (see logcat-errors.txt)" || ok "no widget errors in logcat"
+$ADB logcat -d '*:E' 2>/dev/null | grep -E "$PKG|Glance|AppWidget|RemoteViews" > "$OUT/logcat-errors.txt"
+if [ -s "$OUT/logcat-errors.txt" ]; then
+    bad "errors in logcat (logcat-errors.txt):"
+    head -20 "$OUT/logcat-errors.txt" | sed 's/^/      /'
+else
+    ok "no widget errors in logcat"
+fi
 
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
