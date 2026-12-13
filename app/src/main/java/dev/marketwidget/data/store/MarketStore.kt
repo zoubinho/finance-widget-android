@@ -35,8 +35,20 @@ class MarketStore(context: Context) {
         produceFile = { context.dataStoreFile("market_cache.json") },
     )
 
+    private val settingsStore: DataStore<AppSettings> = DataStoreFactory.create(
+        serializer = JsonSerializer(AppSettings.serializer(), AppSettings()),
+        corruptionHandler = ReplaceFileCorruptionHandler { AppSettings() },
+        produceFile = { context.dataStoreFile("settings.json") },
+    )
+
     val snapshots: Flow<CacheSnapshot> =
         combine(watchlistStore.data, cacheStore.data) { w, c -> CacheSnapshot(w.symbols, c) }
+
+    val settings: Flow<AppSettings> = settingsStore.data
+
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        settingsStore.updateData { transform(it) }
+    }
 
     suspend fun snapshot(): CacheSnapshot = snapshots.first()
 
@@ -63,7 +75,8 @@ private class JsonSerializer<T>(
         output.write(json.encodeToString(serializer, t).encodeToByteArray())
     }
 
-    companion object {
-        private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-    }
+    private val json get() = storeJson
 }
+
+/** JSON settings for the stored files. coerceInputValues: an unknown enum value falls back to the default. */
+internal val storeJson = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }

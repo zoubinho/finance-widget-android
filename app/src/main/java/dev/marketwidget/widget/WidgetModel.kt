@@ -1,5 +1,6 @@
 package dev.marketwidget.widget
 
+import dev.marketwidget.data.MarketHours
 import dev.marketwidget.data.WidgetDataSource
 import dev.marketwidget.data.resolveFocus
 import dev.marketwidget.model.ChartRange
@@ -17,21 +18,30 @@ data class WidgetModel(
     val series: PriceSeries?,
     /** Always 1D: the small layout shows a sparkline regardless of the selected range. */
     val sparkline: PriceSeries?,
+    /** Focused quote older than 30 min while its market trades: the panel is greyed out. */
+    val stale: Boolean = false,
 ) {
     /** Exchange time of the focused price (fetch time if the provider gave none). */
     val asOfMillis: Long? get() = focused?.asOfMillis
 
     companion object {
-        fun build(source: WidgetDataSource, storedFocus: String?, range: ChartRange): WidgetModel {
+        fun build(
+            source: WidgetDataSource,
+            storedFocus: String?,
+            range: ChartRange,
+            nowMillis: Long = System.currentTimeMillis(),
+        ): WidgetModel {
             val watchlist = source.watchlist()
             val focus = resolveFocus(watchlist, storedFocus)
+            val focused = focus?.let(source::quote)
             return WidgetModel(
                 rows = watchlist.map { WatchRow(it, source.quote(it)) },
                 focusedSymbol = focus,
-                focused = focus?.let(source::quote),
+                focused = focused,
                 range = range,
                 series = focus?.let { source.series(it, range) },
                 sparkline = focus?.let { source.series(it, ChartRange.D1) },
+                stale = focus != null && MarketHours.isStale(focus, focused, nowMillis),
             )
         }
     }

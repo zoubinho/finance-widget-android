@@ -1,16 +1,21 @@
 package dev.marketwidget.app
 
 import android.app.Activity
+import android.app.UiModeManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.os.Bundle
 import android.widget.Button
+import android.widget.RadioGroup
+import androidx.glance.appwidget.updateAll
 import android.widget.TextView
 import dev.marketwidget.BuildConfig
 import dev.marketwidget.R
 import dev.marketwidget.data.EndpointCheck
 import dev.marketwidget.data.MarketRepository
+import dev.marketwidget.data.store.ThemeMode
 import dev.marketwidget.widget.Format
+import dev.marketwidget.widget.MarketWidget
 import dev.marketwidget.widget.MarketWidgetReceiver
 import dev.marketwidget.work.RefreshScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -38,14 +43,16 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
 
         findViewById<TextView>(R.id.body).text = """
-            Phase 2: live data from Yahoo Finance, cached on the phone, refreshed by WorkManager.
+            Phase 3: chart and stats, staleness, widget theme.
 
             Check on the device:
-            • Prices fill in within a few seconds of placing the widget.
-            • Tap a row: focus switches at once (cached), then fresh data within a few seconds.
-            • Tap 1D / 5D / 1M / 1Y: the chart switches, fetching if not cached.
-            • "as of" shows the exchange time of the price; a weekday means an earlier session.
-            • Airplane mode: last values stay, no crash.
+            • 1D chart: the line fills the height; the previous close is a dashed line, or a
+              "▲/▼ prev" label at the edge when it is far from today's range.
+            • 1D runs across the whole session: during trading the line stops part-way.
+            • Unfolded 4x4: stats row (Day / 52W / Vol) under the chart.
+            • Cover screen 4x4: a taller chart, with a couple of list rows still visible.
+            • Data older than 30 min while its market trades turns grey (try airplane mode).
+            • Widget theme below: Follow system, Light or Dark.
         """.trimIndent()
 
         val manager = getSystemService(AppWidgetManager::class.java)
@@ -59,6 +66,7 @@ class MainActivity : Activity() {
             RefreshScheduler.refreshAll(this, force = true)
         }
         findViewById<Button>(R.id.check_endpoints).setOnClickListener { runEndpointCheck() }
+        setUpThemePicker()
 
         val info = packageManager.getPackageInfo(packageName, 0)
         findViewById<TextView>(R.id.version).text = "Version ${info.versionName}"
@@ -85,6 +93,35 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    private val themeButtons = mapOf(
+        ThemeMode.SYSTEM to R.id.theme_system,
+        ThemeMode.LIGHT to R.id.theme_light,
+        ThemeMode.DARK to R.id.theme_dark,
+    )
+
+    private fun setUpThemePicker() {
+        val group = findViewById<RadioGroup>(R.id.theme)
+        scope.launch {
+            val current = repo.settings().theme
+            group.check(themeButtons.getValue(current))
+            group.setOnCheckedChangeListener { _, id ->
+                val mode = themeButtons.entries.first { it.value == id }.key
+                scope.launch {
+                    repo.setTheme(mode)
+                    MarketWidget().updateAll(applicationContext)
+                    // The same choice for this screen; the system keeps it per app.
+                    getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
+                        when (mode) {
+                            ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                            ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                            ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+                        },
+                    )
+                }
+            }
+        }
     }
 
     private suspend fun showStatus() {

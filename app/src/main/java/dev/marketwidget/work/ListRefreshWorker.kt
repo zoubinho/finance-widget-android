@@ -1,6 +1,8 @@
 package dev.marketwidget.work
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
@@ -22,6 +24,12 @@ import dev.marketwidget.widget.WidgetKeys
 class ListRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val force = inputData.getBoolean(KEY_FORCE, false)
+        // The periodic run has no network constraint, so it also runs offline: then it only
+        // re-renders, which is what greys out data that has gone stale.
+        if (!isOnline()) {
+            MarketWidget().updateAll(applicationContext)
+            return Result.success()
+        }
         val repo = MarketRepository.get(applicationContext)
         val snapshot = repo.snapshot()
         val now = System.currentTimeMillis()
@@ -41,8 +49,15 @@ class ListRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
                 outcomes += repo.refreshFocus(symbol, range, force = force)
             }
         }
-        if (Outcome.UPDATED in outcomes) MarketWidget().updateAll(applicationContext)
+        // Always re-render: even without new data, staleness and "as of" may have changed.
+        MarketWidget().updateAll(applicationContext)
         return Result.success()
+    }
+
+    private fun isOnline(): Boolean {
+        val cm = applicationContext.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     /** (focused symbol, range) of every placed widget, deduplicated. */

@@ -64,6 +64,16 @@ goto_widget() { # swipe through home-screen pages until the widget's list is vis
     done
     has "^GSPC"
 }
+bg_luma() { # bg_luma SHOT: brightness (0-255) of the widget background
+    python3 -I "$HERE/ui_highlights.py" "$OUT/$1.png" "$OUT/$1.xml" 2>/dev/null | sed -n 's/^background: .*luma=//p'
+}
+widget_dp() { # widget_dp SHOT: the widget's size in dp, for tuning the responsive sizes
+    local px density
+    px=$(python3 -I "$HERE/ui_highlights.py" "$OUT/$1.png" "$OUT/$1.xml" 2>/dev/null | sed -n 's/^widget: //p')
+    density=$($ADB shell wm density | tr -d '\r' | sed -n 's/.*density: //p' | tail -1)
+    [ -n "$px" ] && [ -n "$density" ] && echo "$(( ${px%x*} * 160 / density ))x$(( ${px#*x} * 160 / density )) dp (${px} px, ${density} dpi)"
+}
+open_app() { $ADB shell am start -W -n "$PKG/.app.MainActivity" >/dev/null; sleep "$WAIT"; }
 emu() { # emulator console command; succeeds only if the console answers OK
     $ADB emu "$@" 2>&1 | tr -d '\r' | grep -qx OK
 }
@@ -120,6 +130,7 @@ if has "as of" --contains; then ok "'as of' time shown"; else bad "'as of' time 
 # Glance's error layout ("Can't show content" / "Glance App Widget Error").
 if has "show content" --contains || has "Glance App Widget Error" --contains; then bad "Glance error layout shown"; else ok "no Glance error layout"; fi
 shot 03-home
+echo "      widget size: $(widget_dp 03-home)"
 highlights 03-home "^GSPC" "1D"
 
 echo "== tap a list row: focus changes in place"
@@ -151,6 +162,7 @@ if emu fold; then
     # The chart's description names the focused symbol; the small layout always shows 1D.
     has "$TARGET 1" --contains && ok "focus kept when folded" || bad "focus lost when folded"
     shot 06-folded
+    echo "      widget size: $(widget_dp 06-folded)"
     emu unfold || bad "unfold command"
     sleep $((WAIT * 2))
     unlock_home
@@ -174,6 +186,34 @@ if [ -s "$OUT/logcat-errors.txt" ]; then
 else
     ok "no widget errors in logcat"
 fi
+
+echo "== widget theme"
+open_app
+tap "Dark" || bad "Dark theme option"
+$ADB shell input keyevent KEYCODE_HOME; sleep "$WAIT"
+goto_widget || bad "widget missing after theme change"
+tap "1D" || bad "1D chip"
+wait_for "$TARGET 1D chart" || bad "1D chart missing in dark theme"
+shot 08-dark-1d
+luma=$(bg_luma 08-dark-1d)
+[ "${luma:-255}" -lt 90 ] && ok "Dark theme: dark widget (background luma $luma)" || bad "Dark theme not applied (background luma ${luma:-?})"
+highlights 08-dark-1d "$TARGET" "1D"
+
+# Follow system: the widget follows the phone's dark mode without being redrawn.
+open_app
+tap "Follow system" || bad "Follow system option"
+$ADB shell cmd uimode night yes >/dev/null; sleep $((WAIT * 2))
+$ADB shell input keyevent KEYCODE_HOME; sleep "$WAIT"
+goto_widget || bad "widget missing in night mode"
+shot 09-system-night
+luma=$(bg_luma 09-system-night)
+[ "${luma:-255}" -lt 90 ] && ok "Follow system + phone dark: dark widget (luma $luma)" || bad "widget not dark in night mode (luma ${luma:-?})"
+$ADB shell cmd uimode night no >/dev/null; sleep $((WAIT * 2))
+$ADB shell input keyevent KEYCODE_HOME; sleep "$WAIT"
+goto_widget || bad "widget missing in day mode"
+shot 10-system-day
+luma=$(bg_luma 10-system-day)
+[ "${luma:-0}" -gt 160 ] && ok "Follow system + phone light: light widget (luma $luma)" || bad "widget not light in day mode (luma ${luma:-?})"
 
 echo "== recorded responses, cache and refresh log"
 mkdir -p "$OUT/http-log"

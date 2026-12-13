@@ -49,7 +49,6 @@ import dev.marketwidget.model.ChartRange
 import dev.marketwidget.model.PriceSeries
 import dev.marketwidget.model.Quote
 import kotlin.math.roundToInt
-import androidx.glance.color.ColorProvider as dayNight
 
 // ---- constants ----
 
@@ -66,22 +65,24 @@ private val StatsHeight = 30.dp
  */
 private val Transparent: ColorProvider = ColorProvider(Color.Transparent)
 
-private object MarketColors {
-    val Up: ColorProvider = dayNight(day = Color(0xFF137333), night = Color(0xFF81C995))
-    val Down: ColorProvider = dayNight(day = Color(0xFFC5221F), night = Color(0xFFF28B82))
-
-    // Chart bitmaps are baked once, so use mid-tones that read on light and dark backgrounds.
-    const val CHART_UP = 0xFF34A853.toInt()
-    const val CHART_DOWN = 0xFFEA4335.toInt()
-    const val CHART_BASELINE = 0x99888888.toInt()
-}
+/** List row rough height (two lines + padding), used to keep some rows visible under the chart. */
+private val RowHeight = 44.dp
 
 @Composable
 private fun changeColor(value: Double?): ColorProvider = when {
     value == null || value == 0.0 -> GlanceTheme.colors.onSurfaceVariant
-    value > 0 -> MarketColors.Up
-    else -> MarketColors.Down
+    value > 0 -> LocalMarketPalette.current.up
+    else -> LocalMarketPalette.current.down
 }
+
+/** Stale data (spec): price, change and chart go grey. */
+@Composable
+private fun priceColor(stale: Boolean): ColorProvider =
+    if (stale) GlanceTheme.colors.outline else GlanceTheme.colors.onSurface
+
+@Composable
+private fun changeColor(value: Double?, stale: Boolean): ColorProvider =
+    if (stale) GlanceTheme.colors.outline else changeColor(value)
 
 @Composable
 private fun rootModifier(padding: Dp = Pad): GlanceModifier = GlanceModifier
@@ -124,12 +125,13 @@ private fun SmallLayout(model: WidgetModel, size: DpSize) {
     Column(rootModifier(pad).clickable(actionRunCallback<CycleSymbolAction>())) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(sym, style = style(c.onSurface, 13.sp, bold = true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
-            Text(Format.percent(q?.changePercent), style = style(changeColor(q?.change), 12.sp, bold = true), maxLines = 1)
+            Text(Format.percent(q?.changePercent), style = style(changeColor(q?.change, model.stale), 12.sp, bold = true), maxLines = 1)
         }
-        Text(Format.price(sym, q?.price), style = style(c.onSurface, 20.sp, bold = true), maxLines = 1)
+        Text(Format.price(sym, q?.price), style = style(priceColor(model.stale), 20.sp, bold = true), maxLines = 1)
         ChartImage(
             series = model.sparkline,
             quote = q,
+            stale = model.stale,
             width = size.width - pad * 2,
             height = sparkHeight,
             modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
@@ -142,15 +144,17 @@ private fun SmallLayout(model: WidgetModel, size: DpSize) {
 private fun TallLayout(model: WidgetModel, size: DpSize) {
     val contentWidth = size.width - Pad * 2
     val showStats = size.height >= 360.dp
-    val fixed = HeaderHeight + PriceHeight + ChipsHeight + Gap * 3 + (if (showStats) StatsHeight + Gap else 0.dp)
-    val chartHeight = (size.height * 0.5f - fixed).coerceIn(48.dp, 160.dp)
+    // Header, price, chips (+ their gap), stats, and the gaps above the chart, chips, stats and list.
+    val fixed = HeaderHeight + PriceHeight + ChipsHeight + Gap * 4 + (if (showStats) StatsHeight + Gap * 2 else 0.dp)
+    // The chart takes what is left after keeping about two and a half list rows visible.
+    val chartHeight = (size.height - Pad * 2 - fixed - RowHeight * 2.5f).coerceIn(48.dp, 200.dp)
 
     // Glance caps a Column at 10 children, so gaps are top padding rather than Spacers.
     Column(rootModifier()) {
         FocusHeader(model)
         PriceLine(model, large = contentWidth >= 240.dp)
         Box(GlanceModifier.fillMaxWidth().padding(top = Gap)) {
-            ChartImage(model.series, model.focused, contentWidth, chartHeight, GlanceModifier.fillMaxWidth().height(chartHeight))
+            ChartImage(model.series, model.focused, model.stale, contentWidth, chartHeight, GlanceModifier.fillMaxWidth().height(chartHeight))
         }
         RangeChips(model.range, GlanceModifier.padding(top = Gap))
         if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
@@ -175,7 +179,7 @@ private fun WideLayout(model: WidgetModel, size: DpSize) {
             PriceLine(model, large = true)
             Spacer(GlanceModifier.height(Gap))
             // Takes whatever height is left, so a widget taller than its bucket still fills.
-            ChartImage(model.series, model.focused, focusWidth, chartHeight, GlanceModifier.fillMaxWidth().defaultWeight())
+            ChartImage(model.series, model.focused, model.stale, focusWidth, chartHeight, GlanceModifier.fillMaxWidth().defaultWeight())
             RangeChips(model.range, GlanceModifier.padding(top = Gap))
             if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
         }
@@ -212,7 +216,7 @@ private fun FocusHeader(model: WidgetModel) {
             Text(model.focusedSymbol ?: Format.MISSING, style = style(c.onSurface, 16.sp, bold = true), maxLines = 1)
             Text(subtitle, style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
         }
-        Text(asOf, style = style(c.onSurfaceVariant, 10.sp), maxLines = 1)
+        Text(asOf, style = style(if (model.stale) c.outline else c.onSurfaceVariant, 10.sp), maxLines = 1)
         SettingsButton()
     }
 }
@@ -237,11 +241,11 @@ private fun PriceLine(model: WidgetModel, large: Boolean) {
     val c = GlanceTheme.colors
     val q = model.focused
     val sym = model.focusedSymbol.orEmpty()
-    val color = changeColor(q?.change)
+    val color = changeColor(q?.change, model.stale)
     Row(GlanceModifier.fillMaxWidth().height(PriceHeight), verticalAlignment = Alignment.CenterVertically) {
         Text(
             Format.price(sym, q?.price),
-            style = style(c.onSurface, if (large) 24.sp else 20.sp, bold = true),
+            style = style(priceColor(model.stale), if (large) 24.sp else 20.sp, bold = true),
             maxLines = 1,
             modifier = GlanceModifier.defaultWeight(),
         )
@@ -300,7 +304,7 @@ private fun Stat(label: String, value: String, modifier: GlanceModifier) {
 }
 
 @Composable
-private fun ChartImage(series: PriceSeries?, quote: Quote?, width: Dp, height: Dp, modifier: GlanceModifier) {
+private fun ChartImage(series: PriceSeries?, quote: Quote?, stale: Boolean, width: Dp, height: Dp, modifier: GlanceModifier) {
     if (series == null || series.points.size < 2) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Text(if (quote == null) "Loading…" else "No chart data", style = style(GlanceTheme.colors.onSurfaceVariant, 11.sp))
@@ -310,16 +314,26 @@ private fun ChartImage(series: PriceSeries?, quote: Quote?, width: Dp, height: D
     val density = LocalContext.current.resources.displayMetrics.density
     val widthPx = (width.value * density).roundToInt()
     val heightPx = (height.value * density).roundToInt()
-    val up = series.isUp(quote)
-    val bitmap = remember(series, widthPx, heightPx, up) {
+    val palette = LocalMarketPalette.current.chart
+    val lineColor = when {
+        stale -> palette.stale
+        series.isUp(quote) -> palette.up
+        else -> palette.down
+    }
+    val baselineLabel = series.baseline?.let { "prev " + Format.price(series.symbol, it) }
+    val bitmap = remember(series, widthPx, heightPx, lineColor, palette) {
         ChartRenderer.render(
+            times = series.points.map { it.epochSec },
             values = series.points.map { it.close },
             baseline = series.baseline,
+            sessionStart = series.sessionStartSec,
+            sessionEnd = series.sessionEndSec,
             widthPx = widthPx,
             heightPx = heightPx,
             density = density,
-            lineColor = if (up) MarketColors.CHART_UP else MarketColors.CHART_DOWN,
-            baselineColor = MarketColors.CHART_BASELINE,
+            lineColor = lineColor,
+            palette = palette,
+            baselineLabel = baselineLabel,
         )
     }
     Image(

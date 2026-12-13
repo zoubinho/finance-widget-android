@@ -1,7 +1,7 @@
 """Report which widget list rows and range chips are drawn highlighted.
 
 Usage: ui_highlights.py SCREENSHOT.png UI_DUMP.xml
-Prints two lines, e.g.  "rows: MC.PA"  and  "chips: 1Y".
+Prints, e.g.  "rows: MC.PA",  "chips: 1Y",  "background: 32 36 48 luma=35"  and  "widget: 1024x997".
 
 Highlight state is not in the accessibility tree, so this samples the screenshot just inside the
 left edge of each clickable row or chip and reports the ones whose colour differs from the widget's
@@ -68,6 +68,9 @@ def main() -> int:
     chips = [(label, b) for label, (b, _) in boxes.items() if label in CHIP_LABELS]
     print("rows: " + " ".join(highlighted(img, rows, background)))
     print("chips: " + " ".join(highlighted(img, chips, background)))
+    r, g, b = background
+    print(f"background: {r} {g} {b} luma={round(0.299 * r + 0.587 * g + 0.114 * b)}")
+    print(f"widget: {x2 - x1}x{y2 - y1}")
     return 0
 
 

@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import dev.marketwidget.widget.LayoutBucket
 import dev.marketwidget.widget.WidgetLayout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WidgetLayoutTest {
@@ -13,7 +14,9 @@ class WidgetLayoutTest {
     fun `each declared size maps to its intended bucket`() {
         assertEquals(LayoutBucket.SMALL, WidgetLayout.bucketFor(WidgetLayout.Small))
         assertEquals(LayoutBucket.TALL, WidgetLayout.bucketFor(WidgetLayout.Tall))
+        assertEquals(LayoutBucket.TALL, WidgetLayout.bucketFor(WidgetLayout.TallMid))
         assertEquals(LayoutBucket.TALL, WidgetLayout.bucketFor(WidgetLayout.TallLarge))
+        assertEquals(LayoutBucket.WIDE, WidgetLayout.bucketFor(WidgetLayout.Square))
         assertEquals(LayoutBucket.WIDE, WidgetLayout.bucketFor(WidgetLayout.Wide))
         assertEquals(LayoutBucket.WIDE, WidgetLayout.bucketFor(WidgetLayout.WideLarge))
         assertEquals(LayoutBucket.WIDE, WidgetLayout.bucketFor(WidgetLayout.WideXL))
@@ -45,5 +48,15 @@ class WidgetLayoutTest {
         assertEquals(LayoutBucket.WIDE, bucketOnHost(380, 240))   // 4x2 cover
         assertEquals(LayoutBucket.WIDE, bucketOnHost(840, 480))   // 6x4 inner
         assertEquals(LayoutBucket.WIDE, bucketOnHost(700, 600))   // 5x5 inner
+    }
+
+    @Test
+    fun `measured emulator placements get a layout close to their real size`() {
+        // Pixel Fold emulator, 420 dpi, Pixel Launcher, 4x4 widget (see smoke results).
+        assertEquals(WidgetLayout.Square, hostPick(DpSize(390.dp, 380.dp)))     // inner screen
+        assertEquals(WidgetLayout.TallLarge, hostPick(DpSize(373.dp, 419.dp)))  // cover screen
+        assertEquals(WidgetLayout.TallMid, hostPick(DpSize(280.dp, 370.dp)))    // 3x3 cover
+        // The inner 4x4 is tall enough for the stats row (shown from 260dp in the wide layout).
+        assertTrue(WidgetLayout.Square.height >= 260.dp)
     }
 }

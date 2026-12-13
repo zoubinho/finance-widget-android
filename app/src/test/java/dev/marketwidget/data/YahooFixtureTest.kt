@@ -46,6 +46,9 @@ class YahooFixtureTest {
         assertEquals(1796999400L, r.series.points.first().epochSec)
         assertEquals(338.65, r.series.points.last().close, 1e-4)
         assertEquals(341.43, r.series.baseline!!, 0.0)
+        // Session from tradingPeriods: 09:30-16:00 New York.
+        assertEquals(1796999400L, r.series.sessionStartSec)
+        assertEquals(1797022800L, r.series.sessionEndSec)
     }
 
     @Test
@@ -57,6 +60,7 @@ class YahooFixtureTest {
         assertNull(r.series.baseline)
         assertEquals(251, r.series.points.size)
         assertEquals(338.65, r.quote.price!!, 0.0)
+        assertEquals(null, r.series.sessionStartSec) // a time axis only for 1D
     }
 
     @Test
@@ -106,6 +110,8 @@ class YahooFixtureTest {
         assertEquals("UTC", btc.exchangeTimezone)
         assertEquals(47667.44, btc.price!!, 0.0)
         assertEquals(145, quotes.getValue("BTC-USD").series.points.size)
+        assertEquals(1797120000L, quotes.getValue("BTC-USD").series.sessionStartSec) // 00:00 UTC
+        assertEquals(1797206340L, quotes.getValue("BTC-USD").series.sessionEndSec)
 
         assertEquals(82, quotes.getValue("D05.SI").series.points.size)
     }

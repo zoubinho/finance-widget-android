@@ -63,4 +63,17 @@ class MarketHoursTest {
         assertEquals(true, MarketHours.isOpen("Asia/Tokyo", at("2026-12-14T15:25+09:00[Asia/Tokyo]")))
         assertEquals(null, MarketHours.isOpen("Nowhere/Land", 0))
     }
+
+    @Test
+    fun `stale means over 30 minutes old while the market trades`() {
+        val open = at("2026-12-14T11:00-05:00[America/New_York]")    // Monday, NYSE open
+        val closed = at("2026-12-14T20:00-05:00[America/New_York]")
+        val q = quote("AAPL", "America/New_York", "EQUITY", open - 31 * 60_000)
+        assertTrue(MarketHours.isStale("AAPL", q, open))
+        assertFalse(MarketHours.isStale("AAPL", q.copy(fetchedAtMillis = open - 29 * 60_000), open))
+        assertFalse(MarketHours.isStale("AAPL", q.copy(fetchedAtMillis = closed - 3 * 3600_000), closed))
+        assertFalse(MarketHours.isStale("AAPL", null, open))
+        val sat = at("2026-12-12T12:00Z")
+        assertTrue(MarketHours.isStale("BTC-USD", quote("BTC-USD", "UTC", "CRYPTOCURRENCY", sat - 3600_000), sat))
+    }
 }

@@ -2,6 +2,7 @@ package dev.marketwidget.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.datastore.preferences.core.Preferences
@@ -28,17 +29,25 @@ class MarketWidget : GlanceAppWidget() {
         // Local reads only (the cache file), never the network.
         val repo = MarketRepository.get(context)
         val initial = repo.snapshot()
+        val initialSettings = repo.settings()
         provideContent {
-            // Re-renders by itself when a worker writes the cache while this session is alive.
+            // Re-renders by itself when a worker writes the cache, or the theme changes, while
+            // this session is alive.
             val snapshot by repo.snapshots.collectAsState(initial)
+            val settings by repo.settings.collectAsState(initialSettings)
             val prefs = currentState<Preferences>()
             val model = WidgetModel.build(
                 source = snapshot,
                 storedFocus = prefs[WidgetKeys.FocusedSymbol],
                 range = ChartRange.fromKey(prefs[WidgetKeys.Range]),
             )
-            GlanceTheme {
-                MarketWidgetContent(model)
+            val colors = WidgetTheme.colorsFor(settings.theme)
+            CompositionLocalProvider(LocalMarketPalette provides MarketPalette.of(settings.theme)) {
+                if (colors == null) {
+                    GlanceTheme { MarketWidgetContent(model) }
+                } else {
+                    GlanceTheme(colors = colors) { MarketWidgetContent(model) }
+                }
             }
         }
     }

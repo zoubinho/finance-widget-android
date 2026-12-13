@@ -6,12 +6,15 @@ import dev.marketwidget.BuildConfig
 import dev.marketwidget.data.http.HttpGet
 import dev.marketwidget.data.http.RecordingHttp
 import dev.marketwidget.data.http.UrlConnectionHttp
+import dev.marketwidget.data.store.AppSettings
 import dev.marketwidget.data.store.CacheSnapshot
+import dev.marketwidget.data.store.ThemeMode
 import dev.marketwidget.data.store.MarketStore
 import dev.marketwidget.data.yahoo.YahooQuoteProvider
 import dev.marketwidget.model.ChartRange
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.IOException
 
@@ -30,6 +33,12 @@ class MarketRepository private constructor(context: Context) {
     suspend fun snapshot(): CacheSnapshot = store.snapshot()
 
     suspend fun watchlist(): List<String> = store.watchlist()
+
+    val settings: Flow<AppSettings> get() = store.settings
+
+    suspend fun settings(): AppSettings = store.settings.first()
+
+    suspend fun setTheme(mode: ThemeMode) = store.updateSettings { it.copy(theme = mode) }
 
     enum class Outcome { UPDATED, FRESH, RATE_LIMITED, NETWORK_ERROR, FAILED }
 

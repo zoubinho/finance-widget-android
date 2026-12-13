@@ -67,6 +67,12 @@ data class PriceSeries(
     /** Reference line for the 1D chart (previous close). Null for other ranges. */
     val baseline: Double?,
     val fetchedAtMillis: Long,
+    /**
+     * The trading session the 1D points belong to, epoch seconds, so the chart can place them on
+     * a time axis (a chart at 11:00 stops part-way). Null when unknown or for other ranges.
+     */
+    val sessionStartSec: Long? = null,
+    val sessionEndSec: Long? = null,
 )
 
 data class QuoteWithSeries(val quote: Quote, val series: PriceSeries)

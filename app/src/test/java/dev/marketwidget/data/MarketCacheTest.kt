@@ -1,8 +1,11 @@
 package dev.marketwidget.data
 
+import dev.marketwidget.data.store.AppSettings
 import dev.marketwidget.data.store.CacheSnapshot
 import dev.marketwidget.data.store.MarketCache
+import dev.marketwidget.data.store.ThemeMode
 import dev.marketwidget.data.store.mergeQuote
+import dev.marketwidget.data.store.storeJson
 import dev.marketwidget.model.ChartRange
 import dev.marketwidget.model.PriceSeries
 import dev.marketwidget.model.Quote
@@ -68,5 +71,15 @@ class MarketCacheTest {
         assertEquals(false, MarketRepository.isStale(0, ChartRange.D1, 59_000))
         assertEquals(true, MarketRepository.isStale(0, ChartRange.D1, 60_000))
         assertEquals(false, MarketRepository.isStale(0, ChartRange.Y1, 29 * 60_000))
+    }
+
+    @Test
+    fun `older cache files and unknown settings still load`() {
+        val old = """{"quotes":{},"series":{"AAPL|D1":{"t":[1,2],"c":[1.0,2.0],"fetchedAtMillis":5}}}"""
+        val cache = storeJson.decodeFromString(MarketCache.serializer(), old)
+        assertNull(cache.series.getValue("AAPL|D1").s0)
+        val settings = storeJson.decodeFromString(AppSettings.serializer(), """{"theme":"SEPIA"}""")
+        assertEquals(ThemeMode.SYSTEM, settings.theme)
+        assertEquals(ThemeMode.DARK, storeJson.decodeFromString(AppSettings.serializer(), """{"theme":"DARK"}""").theme)
     }
 }

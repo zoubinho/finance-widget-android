@@ -8,6 +8,14 @@ import dev.marketwidget.model.SeriesPoint
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
 
+/** Widget colours: follow the phone's dark mode, or force one. */
+@Serializable
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** App-level settings shared by every widget instance. Phase 4 adds the default range here. */
+@Serializable
+data class AppSettings(val theme: ThemeMode = ThemeMode.SYSTEM)
+
 /** The ordered watchlist, shared by every widget instance. */
 @Serializable
 data class Watchlist(val symbols: List<String>) {
@@ -26,6 +34,9 @@ data class StoredSeries(
     val c: List<Double>,
     val baseline: Double? = null,
     val fetchedAtMillis: Long,
+    /** Session bounds (added in phase 3; absent in older caches). */
+    val s0: Long? = null,
+    val s1: Long? = null,
 ) {
     fun toPriceSeries(symbol: String, range: ChartRange) = PriceSeries(
         symbol = symbol,
@@ -33,6 +44,8 @@ data class StoredSeries(
         points = t.zip(c) { epoch, close -> SeriesPoint(epoch, close) },
         baseline = baseline,
         fetchedAtMillis = fetchedAtMillis,
+        sessionStartSec = s0,
+        sessionEndSec = s1,
     )
 
     companion object {
@@ -41,6 +54,8 @@ data class StoredSeries(
             c = series.points.map { it.close },
             baseline = series.baseline,
             fetchedAtMillis = series.fetchedAtMillis,
+            s0 = series.sessionStartSec,
+            s1 = series.sessionEndSec,
         )
     }
 }

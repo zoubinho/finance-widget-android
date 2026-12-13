@@ -48,13 +48,15 @@ object RefreshScheduler {
         )
     }
 
-    /** Every 15 minutes (Android's minimum) while a network is connected. Idempotent. */
+    /**
+     * Every 15 minutes (Android's minimum). No network constraint: offline runs re-render only, so
+     * stale data gets greyed out. UPDATE keeps the schedule but applies a changed request to
+     * installs that already have one.
+     */
     fun ensurePeriodic(context: Context) {
-        val request = PeriodicWorkRequestBuilder<ListRefreshWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(network)
-            .build()
+        val request = PeriodicWorkRequestBuilder<ListRefreshWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(context)
-            .enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
+            .enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
     /** Last widget removed: stop background work. */

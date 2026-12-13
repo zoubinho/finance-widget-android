@@ -83,14 +83,36 @@ object YahooParser {
             val close = c.dbl() ?: return@mapNotNull null
             SeriesPoint(epoch, close)
         }
+        val session = if (range == ChartRange.D1) session(meta, points) else null
         val series = PriceSeries(
             symbol = symbol,
             range = range,
             points = points,
             baseline = if (range == ChartRange.D1) previousClose else null,
             fetchedAtMillis = fetchedAtMillis,
+            sessionStartSec = session?.first,
+            sessionEndSec = session?.second,
         )
         return QuoteWithSeries(quote, series)
+    }
+
+    /**
+     * Session bounds for 1D points: `tradingPeriods` (the day the data covers), else
+     * `currentTradingPeriod.regular`. On a weekend the latter is the next session, so bounds are
+     * used only if the points fall inside them.
+     */
+    private fun session(meta: JsonObject, points: List<SeriesPoint>): Pair<Long, Long>? {
+        val first = points.firstOrNull()?.epochSec ?: return null
+        val last = points.last().epochSec
+        val periods = meta["tradingPeriods"].arr()?.flatMap { it.arr().orEmpty() }?.mapNotNull { it.obj() }.orEmpty()
+        val candidates = listOfNotNull(
+            periods.firstOrNull()?.get("start").lng()?.let { s -> periods.last()["end"].lng()?.let { e -> s to e } },
+            meta["currentTradingPeriod"].obj()?.get("regular").obj()?.let { r ->
+                r["start"].lng()?.let { s -> r["end"].lng()?.let { e -> s to e } }
+            },
+        )
+        // A few minutes of slack: the closing print can be stamped just after the session end.
+        return candidates.firstOrNull { (s, e) -> e > s && first >= s - 60 && last <= e + 600 }
     }
 
     /**

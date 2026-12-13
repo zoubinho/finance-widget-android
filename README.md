@@ -9,8 +9,8 @@ with an on-device check after each one.
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Interaction spike with fake data: tap-to-focus, range chips, responsive layouts | Done |
-| 2 | `QuoteProvider` + Yahoo, parser fixtures and tests, cache, workers | **Ready for device check** |
-| 3 | Chart polish, stats, staleness indicator | Not started |
+| 2 | `QuoteProvider` + Yahoo, parser fixtures and tests, cache, workers | Done |
+| 3 | Chart scaling and session axis, stats, staleness, widget theme (light / dark / system) | **Ready for device check** |
 | 4 | Config screen: search, add/remove/reorder, settings | Not started |
 | 5 | Hardening: 429/backoff, offline, reboot, empty/invalid symbols, battery | Not started |
 
@@ -56,7 +56,8 @@ tools/widget_smoke_test.sh build/smoke
 Covered: live Yahoo data (the app's own endpoint check, prices filling the widget, charts fetched
 on tap), pinning, in-place focus and range switching (including which row and chip are drawn
 highlighted), cover and inner screens, focus surviving fold/unfold, Glance errors and app crashes.
-Not covered yet: the 2×2 tap-to-cycle layout, two widgets side by side, reboot, offline.
+Also: the Dark widget theme, and "Follow system" switching with the phone's dark mode.
+Not covered yet: the 2×2 tap-to-cycle layout, two widgets side by side, reboot, offline, staleness.
 
 The debug build records the last raw response per Yahoo endpoint while `files/http-log` exists in
 its data folder; the smoke test turns that on and saves the responses under `http-log/` in the
@@ -65,6 +66,18 @@ responses, fetched by the app itself.
 
 The emulator image runs the Pixel Launcher, but its grid, density and touch handling are not your
 phone's, so it does not replace the device check below.
+
+## Phase 3 device checklist
+
+- [ ] 1D chart uses the full height. The previous close is a dashed line when it sits near the day's
+      range, else a "▲ prev 64.84" / "▼ prev …" label at the edge.
+- [ ] 1D runs across the whole session: during trading hours the line stops part-way; a dot marks the last price.
+- [ ] Unfolded 4x4: stats row (Day / 52W / Vol) under the chart, and a sharp (not stretched) chart.
+- [ ] Cover screen 4x4: a taller chart than in phase 2, with two or three list rows still visible.
+- [ ] Airplane mode during market hours for 30+ min: price, change, chart and "as of" turn grey.
+      (The re-render happens on the next 15-min tick, or at once on any tap.)
+- [ ] App → Widget theme: **Dark** makes the widget dark whatever the phone uses; **Light** the reverse;
+      **Follow system** switches with the phone's dark mode. Colours still follow your wallpaper.
 
 ## Phase 2 device checklist
 
@@ -89,13 +102,17 @@ Phase 1 checks still apply: in-place focus, highlights, 2×2 cycling, two widget
   While a widget session is alive it re-renders by itself when the cache changes.
 - **Taps** write per-widget state (Glance `PreferencesGlanceStateDefinition`), re-render from cache,
   then enqueue an expedited `RefreshFocusWorker` for that symbol and range.
-- **`ListRefreshWorker`** runs every 15 min with a network constraint (and once on placement, boot,
-  and "Refresh now"): list quotes for symbols whose exchange is open or has just closed (FX, crypto
-  and futures always), then the focused series of every widget.
+- **`ListRefreshWorker`** runs every 15 min (and once on placement, boot, and "Refresh now"): list
+  quotes for symbols whose exchange is open or has just closed (FX, crypto and futures always), then
+  the focused series of every widget, then a re-render. It has no network constraint, so offline it
+  just re-renders: that is what greys out stale data.
+- **Theme**: `settings.json` holds Follow system / Light / Dark. Forced themes map each Material role
+  to the same wallpaper tonal-palette tone Glance uses in that mode. Chart bitmaps are baked, so
+  "Follow system" uses mid-tone chart colours that read in both modes.
 - **Yahoo** (`YahooQuoteProvider`): v8 chart for quotes and series, v7 spark for the list with a
   fallback to per-symbol chart calls (max 4 in parallel), v1 search. Browser User-Agent. On HTTP
   429 all requests pause (Retry-After, else 1, 2, 4… up to 30 min) and cached data keeps showing.
-- **Storage**: two typed DataStore files (`watchlist.json`, `market_cache.json`) encoded with
+- **Storage**: typed DataStore files (`watchlist.json`, `market_cache.json`, `settings.json`) encoded with
   kotlinx.serialization. Room would need the KSP annotation processor, which the spec does not list.
 
 ## Layout

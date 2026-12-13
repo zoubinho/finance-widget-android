@@ -85,6 +85,19 @@ object MarketHours {
         }
     }
 
+    /** The spec's staleness threshold: data older than this during market hours is greyed out. */
+    const val STALE_AFTER_MS = 30 * 60_000L
+
+    /**
+     * True when [quote] was last fetched more than 30 minutes ago while its market is trading
+     * (always, for FX, crypto and futures; unknown exchanges count as trading).
+     */
+    fun isStale(symbol: String, quote: Quote?, nowMillis: Long): Boolean {
+        if (quote == null || nowMillis - quote.fetchedAtMillis <= STALE_AFTER_MS) return false
+        if (isAlwaysOn(symbol, quote.instrumentType)) return true
+        return isOpen(quote.exchangeTimezone, nowMillis) ?: true
+    }
+
     /**
      * Whether a background refresh should fetch [symbol]: always if we know nothing about it or it
      * trades around the clock; during its session; and once after the session ends, to pick up
