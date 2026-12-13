@@ -46,10 +46,14 @@ def highlighted(img, items, background):
 def main() -> int:
     img = Image.open(sys.argv[1]).convert("RGB")
     root = ET.parse(sys.argv[2]).getroot()
-    widget = next(n for n in root.iter("node") if n.get("package") == WIDGET_PACKAGE)
+    widget = next((n for n in root.iter("node") if n.get("package") == WIDGET_PACKAGE), None)
+    if widget is None:
+        print("widget not on screen", file=sys.stderr)
+        return 2
     x1, y1, x2, y2 = bounds(widget)
     background = sample(img, (x1 + 4, y1, x2, y2))  # x1 + 12: inside the root padding
-    rows, chips = [], []
+    # A list item can expose both its wrapper and its row as clickable; keep the innermost box.
+    boxes = {}
     for node in root.iter("node"):
         if node.get("package") != WIDGET_PACKAGE or node.get("clickable") != "true":
             continue
@@ -57,7 +61,11 @@ def main() -> int:
         if label is None:
             continue
         box = bounds(node)
-        (chips if label in CHIP_LABELS else rows).append((label, box))
+        area = (box[2] - box[0]) * (box[3] - box[1])
+        if label not in boxes or area < boxes[label][1]:
+            boxes[label] = (box, area)
+    rows = [(label, b) for label, (b, _) in boxes.items() if label not in CHIP_LABELS]
+    chips = [(label, b) for label, (b, _) in boxes.items() if label in CHIP_LABELS]
     print("rows: " + " ".join(highlighted(img, rows, background)))
     print("chips: " + " ".join(highlighted(img, chips, background)))
     return 0

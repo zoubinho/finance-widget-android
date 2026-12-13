@@ -50,6 +50,18 @@ unlock_home() { # folding shows the lock screen, as on a real Fold
     $ADB shell input keyevent KEYCODE_HOME
     sleep "$WAIT"
 }
+goto_widget() { # swipe through home-screen pages until the widget's list is visible
+    local size w h
+    size=$($ADB shell wm size | tr -d '\r' | sed -n 's/.*size: //p' | tail -1)
+    w=${size%x*}; h=${size#*x}
+    for _ in 1 2 3 4 5; do
+        has "^GSPC" && return 0
+        # Swipe right-to-left in the upper third, clear of other widgets and the dock.
+        $ADB shell input swipe $((w * 85 / 100)) $((h / 3)) $((w * 15 / 100)) $((h / 3)) 250
+        sleep "$WAIT"
+    done
+    has "^GSPC"
+}
 emu() { # emulator console command; succeeds only if the console answers OK
     $ADB emu "$@" 2>&1 | tr -d '\r' | grep -qx OK
 }
@@ -107,21 +119,28 @@ if emu fold; then
     sleep $((WAIT * 2))
     unlock_home
     echo "      folded: $($ADB shell wm size | tr -d '\r' | tr '\n' ' ')"
-    if wait_for "MC.PA"; then ok "widget present on cover screen"; else bad "widget missing when folded"; fi
+    # Folding returns the launcher to its default page; the widget may be on another one.
+    if goto_widget; then ok "widget present on cover screen"; else bad "widget missing when folded"; fi
     # The chart's description names the focused symbol; the small layout always shows 1D.
     has "MC.PA 1" --contains && ok "focus kept when folded" || bad "focus lost when folded"
     shot 06-folded
     emu unfold || bad "unfold command"
     sleep $((WAIT * 2))
     unlock_home
-    if wait_for "MC.PA 1Y chart"; then ok "widget back with MC.PA 1Y after unfold"; else bad "focus or range lost after unfold"; fi
+    goto_widget || bad "widget missing after unfold"
+    if has "MC.PA 1Y chart"; then ok "widget back with MC.PA 1Y after unfold"; else bad "focus or range lost after unfold"; fi
     shot 07-unfolded
     highlights 07-unfolded "MC.PA" "1Y"
 else
     echo "SKIP  fold/unfold (emulator console has no fold command or this is not a foldable AVD)"
 fi
 
-timeout 60 $ADB logcat -d '*:E' 2>/dev/null | grep -E "$PKG|Glance|AppWidget|RemoteViews" > "$OUT/logcat-errors.txt"
+# Errors from Glance or the widget host, plus any crash of the app itself. (System services
+# also mention the package name, e.g. during install, so a plain package grep is too noisy.)
+{
+    timeout 60 $ADB logcat -d '*:E' 2>/dev/null | grep -E " E (GlanceAppWidget|AppWidgetHostView|RemoteViews)[^:]*:"
+    timeout 60 $ADB logcat -d -b crash 2>/dev/null | grep -A3 "Process: $PKG"
+} > "$OUT/logcat-errors.txt"
 if [ -s "$OUT/logcat-errors.txt" ]; then
     bad "errors in logcat (logcat-errors.txt):"
     head -20 "$OUT/logcat-errors.txt" | sed 's/^/      /'
