@@ -20,7 +20,8 @@ ok()   { echo "PASS  $*"; pass=$((pass + 1)); }
 bad()  { echo "FAIL  $*"; fail=$((fail + 1)); }
 dump() { $ADB shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; $ADB shell cat /sdcard/ui.xml; }
 shot() {
-    $ADB exec-out screencap -p > "$OUT/$1.png"
+    # On multi-display devices (foldables) screencap prints a warning before the PNG; drop it.
+    $ADB exec-out screencap -p | python3 -I -c 'import sys; b = sys.stdin.buffer.read(); sys.stdout.buffer.write(b[max(b.find(b"\x89PNG"), 0):])' > "$OUT/$1.png"
     dump > "$OUT/$1.xml"
     echo "      screenshot $1.png"
 }
@@ -34,6 +35,20 @@ tap()  {
 resumed() { $ADB shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r' | sed 's/^ *//'; }
 wait_for() { # wait_for TEXT [--contains]: poll the screen for up to ~20 x WAIT seconds
     for _ in $(seq 1 20); do has "$@" && return 0; sleep "$WAIT"; done; return 1
+}
+highlights() { # highlights SHOT EXPECTED_ROW EXPECTED_CHIP: exactly one row and one chip lit
+    local got rows chips
+    got=$(python3 -I "$HERE/ui_highlights.py" "$OUT/$1.png" "$OUT/$1.xml" 2>&1) || { bad "highlight check failed: $got"; return; }
+    rows=$(sed -n 's/^rows: *//p' <<< "$got"); chips=$(sed -n 's/^chips: *//p' <<< "$got")
+    [ "$rows" = "$2" ] && ok "only $2 row highlighted" || bad "highlighted rows: '$rows' (want '$2')"
+    [ "$chips" = "$3" ] && ok "only $3 chip highlighted" || bad "highlighted chips: '$chips' (want '$3')"
+}
+unlock_home() { # folding shows the lock screen, as on a real Fold
+    $ADB shell input keyevent KEYCODE_WAKEUP
+    $ADB shell wm dismiss-keyguard 2>/dev/null
+    sleep "$WAIT"
+    $ADB shell input keyevent KEYCODE_HOME
+    sleep "$WAIT"
 }
 emu() { # emulator console command; succeeds only if the console answers OK
     $ADB emu "$@" 2>&1 | tr -d '\r' | grep -qx OK
@@ -68,6 +83,7 @@ if wait_for "^GSPC"; then ok "widget rendered (list visible)"; else bad "widget 
 # Glance's error layout ("Can't show content" / "Glance App Widget Error").
 if has "show content" --contains || has "Glance App Widget Error" --contains; then bad "Glance error layout shown"; else ok "no Glance error layout"; fi
 shot 03-home
+highlights 03-home "^GSPC" "1D"
 
 echo "== tap a list row: focus changes in place"
 launcher_before=$(resumed)
@@ -77,24 +93,30 @@ if wait_for "LVMH" --contains; then ok "focus header switched to MC.PA"; else ba
 if wait_for "MC.PA 1D chart"; then ok "chart shows MC.PA 1D"; else bad "chart did not switch to MC.PA"; fi
 [ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on row tap" || bad "an activity opened: $(resumed)"
 shot 04-focus-mcpa
+highlights 04-focus-mcpa "MC.PA" "1D"
 
 echo "== range chip: chart changes in place"
 tap "1Y" || bad "1Y chip not tappable"
 if wait_for "MC.PA 1Y chart"; then ok "chart switched to 1Y"; else bad "chart did not switch to 1Y"; fi
 [ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on chip tap" || bad "an activity opened: $(resumed)"
 shot 05-range-1y
+highlights 05-range-1y "MC.PA" "1Y"
 
 echo "== fold / unfold"
 if emu fold; then
-    sleep $((WAIT * 3))
+    sleep $((WAIT * 2))
+    unlock_home
     echo "      folded: $($ADB shell wm size | tr -d '\r' | tr '\n' ' ')"
     if wait_for "MC.PA"; then ok "widget present on cover screen"; else bad "widget missing when folded"; fi
-    has "MC.PA 1Y chart" && ok "focus and range kept when folded" || bad "focus or range lost when folded"
+    # The chart's description names the focused symbol; the small layout always shows 1D.
+    has "MC.PA 1" --contains && ok "focus kept when folded" || bad "focus lost when folded"
     shot 06-folded
     emu unfold || bad "unfold command"
-    sleep $((WAIT * 3))
-    if wait_for "MC.PA"; then ok "widget present after unfold"; else bad "widget missing after unfold"; fi
+    sleep $((WAIT * 2))
+    unlock_home
+    if wait_for "MC.PA 1Y chart"; then ok "widget back with MC.PA 1Y after unfold"; else bad "focus or range lost after unfold"; fi
     shot 07-unfolded
+    highlights 07-unfolded "MC.PA" "1Y"
 else
     echo "SKIP  fold/unfold (emulator console has no fold command or this is not a foldable AVD)"
 fi

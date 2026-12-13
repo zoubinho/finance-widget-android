@@ -60,6 +60,12 @@ private val PriceHeight = 30.dp
 private val ChipsHeight = 26.dp
 private val StatsHeight = 30.dp
 
+/**
+ * Set on unselected rows and chips instead of leaving the background unset. The launcher reapplies
+ * widget updates onto its existing views, so an unset background would keep the previous highlight.
+ */
+private val Transparent: ColorProvider = ColorProvider(Color.Transparent)
+
 private object MarketColors {
     val Up: ColorProvider = dayNight(day = Color(0xFF137333), night = Color(0xFF81C995))
     val Down: ColorProvider = dayNight(day = Color(0xFFC5221F), night = Color(0xFFF28B82))
@@ -257,7 +263,8 @@ private fun RangeChips(selected: ChartRange, modifier: GlanceModifier = GlanceMo
                 .height(ChipsHeight)
                 .cornerRadius(13.dp)
             Box(
-                modifier = (if (isSelected) base.background(c.primary) else base)
+                modifier = base
+                    .background(if (isSelected) c.primary else Transparent)
                     .clickable(actionRunCallback<SetRangeAction>(actionParametersOf(WidgetParams.Range to range.name))),
                 contentAlignment = Alignment.Center,
             ) {
@@ -343,7 +350,8 @@ private fun WatchRowView(row: WatchRow, focused: Boolean) {
     // Outer column adds a 2dp gap between rows without making the gap tappable for the wrong row.
     Column(GlanceModifier.fillMaxWidth().padding(vertical = 1.dp)) {
         Row(
-            modifier = (if (focused) base.background(c.secondaryContainer) else base)
+            modifier = base
+                .background(if (focused) c.secondaryContainer else Transparent)
                 .clickable(actionRunCallback<SelectSymbolAction>(actionParametersOf(WidgetParams.Symbol to row.symbol)))
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,

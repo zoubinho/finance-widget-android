@@ -50,7 +50,8 @@ jobs:
       - name: Enable KVM and emulator libraries
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libpulse0 > /dev/null
+          # libpulse0: the emulator links it even with -no-audio. python3-pil: tools/ui_highlights.py.
+          sudo apt-get install -y -qq libpulse0 python3-pil > /dev/null
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
