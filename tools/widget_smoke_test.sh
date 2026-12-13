@@ -97,7 +97,7 @@ wait_list() { # wait_list SYMBOL yes|no: wait for the stored watchlist to (not) 
     return 1
 }
 search_for() { tap search_field --id || return 1; $ADB shell input text "$1"; sleep "$WAIT"; }
-clear_search() { $ADB shell input keyevent KEYCODE_ENTER; sleep 1; tap "Clear search"; }
+clear_search() { tap "Clear search"; } # also puts the keyboard away
 emu() { # emulator console command; succeeds only if the console answers OK
     $ADB emu "$@" 2>&1 | tr -d '\r' | grep -qx OK
 }

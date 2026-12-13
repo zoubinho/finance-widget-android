@@ -69,7 +69,11 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -104,7 +108,13 @@ fun ConfigScreen(vm: ConfigViewModel, showDone: Boolean, onDone: () -> Unit) {
             if (result == SnackbarResult.ActionPerformed) m.onAction?.invoke()
         }
     }
-    BackHandler(enabled = vm.query.isNotEmpty()) { vm.onQueryChange("") }
+    val focus = LocalFocusManager.current
+    // Leaving the search returns to the watchlist with the keyboard out of the way.
+    val clearSearch = {
+        vm.onQueryChange("")
+        focus.clearFocus()
+    }
+    BackHandler(enabled = vm.query.isNotEmpty()) { clearSearch() }
 
     Scaffold(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
@@ -123,7 +133,7 @@ fun ConfigScreen(vm: ConfigViewModel, showDone: Boolean, onDone: () -> Unit) {
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-                SearchField(vm)
+                SearchField(vm, clearSearch)
                 if (vm.query.isBlank()) MainList(vm) else SearchResults(vm)
             }
         }
@@ -131,7 +141,7 @@ fun ConfigScreen(vm: ConfigViewModel, showDone: Boolean, onDone: () -> Unit) {
 }
 
 @Composable
-private fun SearchField(vm: ConfigViewModel) {
+private fun SearchField(vm: ConfigViewModel, clearSearch: () -> Unit) {
     val focus = LocalFocusManager.current
     OutlinedTextField(
         value = vm.query,
@@ -141,7 +151,7 @@ private fun SearchField(vm: ConfigViewModel) {
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
         trailingIcon = {
             if (vm.query.isNotEmpty()) {
-                IconButton(onClick = { vm.onQueryChange("") }) {
+                IconButton(onClick = clearSearch) {
                     Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search")
                 }
             }
@@ -179,7 +189,7 @@ private fun SearchResults(vm: ConfigViewModel) {
             item("typed") {
                 val error = notFound[typed]
                 ResultRow(
-                    headline = "Add “$typed” as typed",
+                    headline = AnnotatedString("Add “$typed” as typed"),
                     supporting = error ?: if (typed in onList) "Already on the watchlist" else "Checked with Yahoo before it is added",
                     supportingIsError = error != null,
                     state = rowState(typed, onList, adding),
@@ -205,7 +215,7 @@ private fun SearchResults(vm: ConfigViewModel) {
             item("typed") {
                 val error = notFound[typed]
                 ResultRow(
-                    headline = "Add “$typed” as typed",
+                    headline = AnnotatedString("Add “$typed” as typed"),
                     supporting = error ?: if (typed in onList) "Already on the watchlist" else "Checked with Yahoo before it is added",
                     supportingIsError = error != null,
                     state = rowState(typed, onList, adding),
@@ -245,7 +255,10 @@ private fun rowState(symbol: String, onList: Set<String>, adding: Set<String>) =
 @Composable
 private fun MatchRow(match: SymbolMatch, state: AddState, onAdd: () -> Unit) {
     ResultRow(
-        headline = listOfNotNull(match.symbol, match.name).joinToString("  "),
+        headline = buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(match.symbol) }
+            match.name?.let { append("  "); append(it) }
+        },
         supporting = listOfNotNull(match.exchange, match.type).joinToString(" · ").ifEmpty { null },
         supportingIsError = false,
         state = state,
@@ -256,7 +269,7 @@ private fun MatchRow(match: SymbolMatch, state: AddState, onAdd: () -> Unit) {
 
 @Composable
 private fun ResultRow(
-    headline: String,
+    headline: AnnotatedString,
     supporting: String?,
     supportingIsError: Boolean,
     state: AddState,
