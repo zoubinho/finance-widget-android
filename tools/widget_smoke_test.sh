@@ -12,6 +12,7 @@ OUT=${1:-build/smoke}
 APK=${2:-app/build/outputs/apk/debug/app-debug.apk}
 PKG=dev.marketwidget
 WAIT=${WAIT:-3}            # seconds after each action; raise on slow emulators
+TARGET=D05.SI              # row to tap: fourth on the default watchlist, so visible in every layout
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT"
 
@@ -26,6 +27,7 @@ shot() {
     echo "      screenshot $1.png"
 }
 find_xy() { dump | python3 -I "$HERE/ui_find.py" "$@"; }
+texts()  { dump | python3 -I "$HERE/ui_text.py" --all; }
 has()  { find_xy "$@" >/dev/null; }
 tap()  {
     local xy; xy=$(find_xy "$@") || { echo "      cannot find '$1' on screen"; return 1; }
@@ -76,10 +78,24 @@ done
 $ADB shell input keyevent KEYCODE_WAKEUP; $ADB shell wm dismiss-keyguard 2>/dev/null
 $ADB logcat -c 2>/dev/null
 $ADB install -r "$APK" >/dev/null && ok "install" || { bad "install"; exit 1; }
+# Debug builds keep the last raw response per Yahoo endpoint while this folder exists.
+$ADB shell run-as "$PKG" mkdir -p files/http-log && ok "response recording on" || bad "cannot enable response recording"
+
+echo "== live data: check every Yahoo endpoint from the app"
+$ADB shell am start -W -n "$PKG/.app.MainActivity" >/dev/null; sleep "$WAIT"
+tap "Check Yahoo endpoints" || bad "endpoint check button"
+if wait_for "Endpoint check finished" --contains; then ok "endpoint check finished"; else bad "endpoint check did not finish"; fi
+dump | python3 -I "$HERE/ui_text.py" --id "$PKG:id/check_result" > "$OUT/endpoint-check.txt"
+sed 's/^/      /' "$OUT/endpoint-check.txt"
+for name in 'chart 1D AAPL' 'chart 1Y AAPL' 'search "dbs"' 'chart unknown symbol'; do
+    grep -q "^$name: OK" "$OUT/endpoint-check.txt" && ok "live $name" || bad "live $name"
+done
+# Spark may need a cookie/crumb; the app then falls back to per-symbol chart calls by design.
+grep -q '^spark .*: OK' "$OUT/endpoint-check.txt" && echo "INFO  spark endpoint works" \
+    || echo "INFO  spark endpoint unavailable: list rows use per-symbol chart calls"
+shot 01-app
 
 echo "== pin the widget from the app"
-$ADB shell am start -W -n "$PKG/.app.MainActivity" >/dev/null; sleep "$WAIT"
-shot 01-app
 tap "Add widget to home screen" || bad "pin button"
 sleep "$WAIT"
 shot 02-pin-dialog
@@ -92,6 +108,15 @@ fi
 $ADB shell input keyevent KEYCODE_HOME; sleep "$WAIT"
 
 if wait_for "^GSPC"; then ok "widget rendered (list visible)"; else bad "widget did not render"; fi
+# Prices replace the dashes once the first background refresh lands.
+priced=0
+for _ in $(seq 1 30); do
+    priced=$(texts | grep -cE '^[0-9][0-9,]*\.[0-9]{2,4}$')
+    [ "$priced" -ge 4 ] && break
+    sleep "$WAIT"
+done
+[ "$priced" -ge 4 ] && ok "live prices in the widget ($priced shown)" || bad "live prices missing ($priced shown)"
+if has "as of" --contains; then ok "'as of' time shown"; else bad "'as of' time missing"; fi
 # Glance's error layout ("Can't show content" / "Glance App Widget Error").
 if has "show content" --contains || has "Glance App Widget Error" --contains; then bad "Glance error layout shown"; else ok "no Glance error layout"; fi
 shot 03-home
@@ -100,19 +125,21 @@ highlights 03-home "^GSPC" "1D"
 echo "== tap a list row: focus changes in place"
 launcher_before=$(resumed)
 echo "      foreground: $launcher_before"
-tap "MC.PA" || bad "row MC.PA not tappable"
-if wait_for "LVMH" --contains; then ok "focus header switched to MC.PA"; else bad "focus header did not switch"; fi
-if wait_for "MC.PA 1D chart"; then ok "chart shows MC.PA 1D"; else bad "chart did not switch to MC.PA"; fi
+tap "$TARGET" || bad "row $TARGET not tappable"
+# The chart appears only once the focus worker has fetched it, so this also checks live data.
+if wait_for "$TARGET 1D chart"; then ok "chart shows $TARGET 1D"; else bad "chart did not switch to $TARGET"; fi
+n=$(texts | grep -cxF "$TARGET")
+[ "$n" -ge 2 ] && ok "focus header switched to $TARGET" || bad "focus header did not switch ($TARGET shown $n times)"
 [ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on row tap" || bad "an activity opened: $(resumed)"
-shot 04-focus-mcpa
-highlights 04-focus-mcpa "MC.PA" "1D"
+shot 04-focus-row
+highlights 04-focus-row "$TARGET" "1D"
 
 echo "== range chip: chart changes in place"
 tap "1Y" || bad "1Y chip not tappable"
-if wait_for "MC.PA 1Y chart"; then ok "chart switched to 1Y"; else bad "chart did not switch to 1Y"; fi
+if wait_for "$TARGET 1Y chart"; then ok "chart switched to 1Y"; else bad "chart did not switch to 1Y"; fi
 [ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on chip tap" || bad "an activity opened: $(resumed)"
 shot 05-range-1y
-highlights 05-range-1y "MC.PA" "1Y"
+highlights 05-range-1y "$TARGET" "1Y"
 
 echo "== fold / unfold"
 if emu fold; then
@@ -122,15 +149,15 @@ if emu fold; then
     # Folding returns the launcher to its default page; the widget may be on another one.
     if goto_widget; then ok "widget present on cover screen"; else bad "widget missing when folded"; fi
     # The chart's description names the focused symbol; the small layout always shows 1D.
-    has "MC.PA 1" --contains && ok "focus kept when folded" || bad "focus lost when folded"
+    has "$TARGET 1" --contains && ok "focus kept when folded" || bad "focus lost when folded"
     shot 06-folded
     emu unfold || bad "unfold command"
     sleep $((WAIT * 2))
     unlock_home
     goto_widget || bad "widget missing after unfold"
-    if has "MC.PA 1Y chart"; then ok "widget back with MC.PA 1Y after unfold"; else bad "focus or range lost after unfold"; fi
+    if has "$TARGET 1Y chart"; then ok "widget back with $TARGET 1Y after unfold"; else bad "focus or range lost after unfold"; fi
     shot 07-unfolded
-    highlights 07-unfolded "MC.PA" "1Y"
+    highlights 07-unfolded "$TARGET" "1Y"
 else
     echo "SKIP  fold/unfold (emulator console has no fold command or this is not a foldable AVD)"
 fi
@@ -147,6 +174,17 @@ if [ -s "$OUT/logcat-errors.txt" ]; then
 else
     ok "no widget errors in logcat"
 fi
+
+echo "== recorded responses, cache and refresh log"
+mkdir -p "$OUT/http-log"
+for f in $($ADB shell run-as "$PKG" ls files/http-log 2>/dev/null | tr -d '\r'); do
+    $ADB exec-out run-as "$PKG" cat "files/http-log/$f" > "$OUT/http-log/$f"
+done
+$ADB exec-out run-as "$PKG" cat files/datastore/market_cache.json > "$OUT/market_cache.json" 2>/dev/null
+echo "      $(find "$OUT/http-log" -name '*.json' | wc -l) responses saved in http-log/"
+cat "$OUT"/http-log/*.txt 2>/dev/null | grep '^HTTP' | sort | uniq -c | sed 's/^ */      /'
+timeout 60 $ADB logcat -d -s MarketData:V > "$OUT/refresh-log.txt" 2>/dev/null
+grep -E ' [IW] MarketData' "$OUT/refresh-log.txt" | tail -12 | sed 's/^/      /'
 
 echo "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

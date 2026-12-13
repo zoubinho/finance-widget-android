@@ -8,8 +8,8 @@ with an on-device check after each one.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Interaction spike with fake data: tap-to-focus, range chips, responsive layouts | **Ready for device check** |
-| 2 | `QuoteProvider` + Yahoo, parser fixtures and tests, Room cache, workers | Not started |
+| 1 | Interaction spike with fake data: tap-to-focus, range chips, responsive layouts | Done |
+| 2 | `QuoteProvider` + Yahoo, parser fixtures and tests, cache, workers | **In progress** |
 | 3 | Chart polish, stats, staleness indicator | Not started |
 | 4 | Config screen: search, add/remove/reorder, settings | Not started |
 | 5 | Hardening: 429/backoff, offline, reboot, empty/invalid symbols, battery | Not started |
@@ -53,38 +53,68 @@ The script only needs `adb`, so it also runs against your own phone or emulator:
 tools/widget_smoke_test.sh build/smoke
 ```
 
-Covered: pinning, in-place focus and range switching (including which row and chip are drawn
+Covered: live Yahoo data (the app's own endpoint check, prices filling the widget, charts fetched
+on tap), pinning, in-place focus and range switching (including which row and chip are drawn
 highlighted), cover and inner screens, focus surviving fold/unfold, Glance errors and app crashes.
-Not covered yet: the 2×2 tap-to-cycle layout, two widgets side by side, reboot, real data.
+Not covered yet: the 2×2 tap-to-cycle layout, two widgets side by side, reboot, offline.
+
+The debug build records the last raw response per Yahoo endpoint while `files/http-log` exists in
+its data folder; the smoke test turns that on and saves the responses under `http-log/` in the
+results. That is where the parser fixtures in `app/src/test/resources/yahoo/` come from: real
+responses, fetched by the app itself.
 
 The emulator image runs the Pixel Launcher, but its grid, density and touch handling are not your
 phone's, so it does not replace the device check below.
 
-## Phase 1 device checklist
+## Phase 2 device checklist
 
-Data is **invented demo data** (the focus panel says `demo · HH:mm`).
+Live data from Yahoo Finance's unofficial endpoints (personal use only). The first-run watchlist has
+one symbol of each convention in the spec: `^GSPC ^STI AAPL D05.SI 0700.HK 7203.T MC.PA USDSGD=X
+BTC-USD GC=F`. Editing it comes in phase 4.
 
-- [ ] Tap a list row: focus changes in place, no app opens.
-- [ ] Tap 1D / 5D / 1M / 1Y: the chart changes in place. 1D shows a dashed previous-close line.
-- [ ] The focused row is highlighted.
-- [ ] Resize to about 2×2: symbol, price, % change and a 1D sparkline; tapping cycles to the next symbol.
-- [ ] Narrow and tall (e.g. 4×4 on the cover screen): focus panel on top, scrollable list below.
-- [ ] Wide (e.g. 6×4 unfolded): focus panel left, list right.
-- [ ] Two widgets keep separate focus and range.
-- [ ] Fold and unfold: each screen picks a sensible layout.
-- [ ] Only the ✎ icon opens the app.
+- [ ] Open the app, tap **Check Yahoo endpoints**: every line says OK (spark may fail; that is handled).
+- [ ] Place the widget: prices fill in within a few seconds.
+- [ ] Tap a row: focus switches at once from the cache, then fresh data and chart within a few seconds.
+- [ ] Tap 1D / 5D / 1M / 1Y: the chart switches; a range not cached yet loads within a few seconds.
+- [ ] "as of" is the exchange time of the price, in phone time; a weekday prefix ("Fri 16:00") means an earlier session.
+- [ ] Airplane mode, then tap rows: cached values stay, no crash, no blank widget.
+- [ ] Leave it for an hour: open markets keep updating (every 15 min at best: Android's limit); closed ones don't.
+- [ ] The app screen shows the last refresh, how list quotes were fetched (spark or per-symbol), and the last error.
+
+Phase 1 checks still apply: in-place focus, highlights, 2×2 cycling, two widgets, fold/unfold, only ✎ opens the app.
+
+## How data flows
+
+- **Widget** renders only from the local cache (`CacheSnapshot`); it never touches the network.
+  While a widget session is alive it re-renders by itself when the cache changes.
+- **Taps** write per-widget state (Glance `PreferencesGlanceStateDefinition`), re-render from cache,
+  then enqueue an expedited `RefreshFocusWorker` for that symbol and range.
+- **`ListRefreshWorker`** runs every 15 min with a network constraint (and once on placement, boot,
+  and "Refresh now"): list quotes for symbols whose exchange is open or has just closed (FX, crypto
+  and futures always), then the focused series of every widget.
+- **Yahoo** (`YahooQuoteProvider`): v8 chart for quotes and series, v7 spark for the list with a
+  fallback to per-symbol chart calls (max 4 in parallel), v1 search. Browser User-Agent. On HTTP
+  429 all requests pause (Retry-After, else 1, 2, 4… up to 30 min) and cached data keeps showing.
+- **Storage**: two typed DataStore files (`watchlist.json`, `market_cache.json`) encoded with
+  kotlinx.serialization. Room would need the KSP annotation processor, which the spec does not list.
 
 ## Layout
 
 ```
 app/src/main/java/dev/marketwidget/
-  model/     ChartRange, Quote, PriceSeries, SymbolMatch
-  data/      QuoteProvider (network seam), WidgetDataSource (local reads), FakeMarketData
-  widget/    MarketWidget + receiver, actions, layouts, chart renderer, formatting
-  app/       MainActivity (phase 1 placeholder; Compose editor in phase 4)
+  model/        ChartRange, Quote, PriceSeries, SymbolMatch
+  data/         QuoteProvider (network seam), WidgetDataSource (local reads), MarketRepository,
+                MarketHours, RefreshStatus, EndpointCheck
+  data/yahoo/   YahooQuoteProvider, YahooParser
+  data/http/    HttpGet over HttpURLConnection, RecordingHttp (debug fixtures)
+  data/store/   MarketStore (DataStore), MarketCache, CacheSnapshot
+  work/         RefreshFocusWorker, ListRefreshWorker, RefreshScheduler
+  widget/       MarketWidget + receiver, actions, layouts, chart renderer, formatting
+  app/          MainActivity (placeholder; Compose editor in phase 4)
 ```
 
 ## Toolchain
 
 AGP 9.5.3 (Kotlin built in), Kotlin 2.5.0 with the Compose compiler plugin (Glance needs it),
-Gradle 9.9.4, Glance 1.2.0, compileSdk/targetSdk 37, minSdk 31. JUnit 4 for unit tests.
+Gradle 9.9.4, Glance 1.2.0, WorkManager 2.12.0, kotlinx.serialization 1.13.0, compileSdk/targetSdk 37,
+minSdk 31. JUnit 4 for unit tests. No foreground service: WorkManager's is removed from the manifest.

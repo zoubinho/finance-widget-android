@@ -205,7 +205,7 @@ private fun FocusHeader(model: WidgetModel) {
     val c = GlanceTheme.colors
     val q = model.focused
     val subtitle = listOfNotNull(q?.shortName, q?.currency).joinToString(" · ").ifEmpty { Format.MISSING }
-    val asOf = model.asOfMillis?.let { (if (model.isDemo) "demo · " else "as of ") + Format.time(it) }.orEmpty()
+    val asOf = model.asOfMillis?.let { "as of " + Format.asOf(it) }.orEmpty()
 
     Row(GlanceModifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {
         Column(GlanceModifier.defaultWeight()) {
@@ -303,7 +303,7 @@ private fun Stat(label: String, value: String, modifier: GlanceModifier) {
 private fun ChartImage(series: PriceSeries?, quote: Quote?, width: Dp, height: Dp, modifier: GlanceModifier) {
     if (series == null || series.points.size < 2) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            Text("No chart data", style = style(GlanceTheme.colors.onSurfaceVariant, 11.sp))
+            Text(if (quote == null) "Loading…" else "No chart data", style = style(GlanceTheme.colors.onSurfaceVariant, 11.sp))
         }
         return
     }

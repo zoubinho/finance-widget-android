@@ -70,4 +70,26 @@ object Format {
     /** "HH:mm" in device local time. */
     fun time(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         clock.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
+
+    /**
+     * "HH:mm" in device local time when [epochMillis] is today, else with the weekday
+     * ("Fri 16:00") within the last week, else the date ("12 Dec"). A closed market's price is
+     * then never mistaken for today's.
+     */
+    fun asOf(
+        epochMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        val at = Instant.ofEpochMilli(epochMillis).atZone(zone)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(at.toLocalDate(), today)
+        val pattern = when {
+            days <= 0L -> "HH:mm"
+            days < 7L -> "EEE HH:mm"
+            else -> "d MMM"
+        }
+        return DateTimeFormatter.ofPattern(pattern, locale).format(at)
+    }
 }

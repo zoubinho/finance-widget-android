@@ -17,9 +17,9 @@ data class WidgetModel(
     val series: PriceSeries?,
     /** Always 1D: the small layout shows a sparkline regardless of the selected range. */
     val sparkline: PriceSeries?,
-    val isDemo: Boolean,
 ) {
-    val asOfMillis: Long? get() = focused?.fetchedAtMillis
+    /** Exchange time of the focused price (fetch time if the provider gave none). */
+    val asOfMillis: Long? get() = focused?.asOfMillis
 
     companion object {
         fun build(source: WidgetDataSource, storedFocus: String?, range: ChartRange): WidgetModel {
@@ -32,7 +32,6 @@ data class WidgetModel(
                 range = range,
                 series = focus?.let { source.series(it, range) },
                 sparkline = focus?.let { source.series(it, ChartRange.D1) },
-                isDemo = source.isDemo,
             )
         }
     }

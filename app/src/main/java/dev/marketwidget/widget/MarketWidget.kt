@@ -1,6 +1,9 @@
 package dev.marketwidget.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceTheme
@@ -11,9 +14,9 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.currentState
 import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.state.PreferencesGlanceStateDefinition
-import dev.marketwidget.data.FakeMarketData
-import dev.marketwidget.data.WidgetDataSource
+import dev.marketwidget.data.MarketRepository
 import dev.marketwidget.model.ChartRange
+import dev.marketwidget.work.RefreshScheduler
 
 class MarketWidget : GlanceAppWidget() {
 
@@ -22,10 +25,15 @@ class MarketWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        // Local reads only (the cache file), never the network.
+        val repo = MarketRepository.get(context)
+        val initial = repo.snapshot()
         provideContent {
+            // Re-renders by itself when a worker writes the cache while this session is alive.
+            val snapshot by repo.snapshots.collectAsState(initial)
             val prefs = currentState<Preferences>()
             val model = WidgetModel.build(
-                source = dataSource,
+                source = snapshot,
                 storedFocus = prefs[WidgetKeys.FocusedSymbol],
                 range = ChartRange.fromKey(prefs[WidgetKeys.Range]),
             )
@@ -34,13 +42,20 @@ class MarketWidget : GlanceAppWidget() {
             }
         }
     }
-
-    companion object {
-        /** Phase 1: fake data. Phase 2: the Room-backed cache. */
-        val dataSource: WidgetDataSource = FakeMarketData
-    }
 }
 
 class MarketWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = MarketWidget()
+
+    /** Widget placed, device booted, or app updated: make sure refresh is scheduled and run one now. */
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        RefreshScheduler.ensurePeriodic(context)
+        RefreshScheduler.refreshAll(context, force = false)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        RefreshScheduler.cancelAll(context)
+    }
 }

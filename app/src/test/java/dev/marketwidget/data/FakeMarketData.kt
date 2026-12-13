@@ -65,7 +65,6 @@ object FakeMarketData : WidgetDataSource, QuoteProvider {
 
     // ---- WidgetDataSource ----
 
-    override val isDemo: Boolean = true
 
     override fun watchlist(): List<String> = instruments.map { it.symbol }
 

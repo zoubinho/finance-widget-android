@@ -44,4 +44,15 @@ class FormatTest {
         assertEquals("412K", Format.volume(412_000, us))
         assertEquals("950", Format.volume(950, us))
     }
+
+    @Test
+    fun `as-of shows the weekday for an earlier session`() {
+        val sgt = java.time.ZoneId.of("Asia/Singapore")
+        fun t(iso: String) = java.time.ZonedDateTime.parse(iso).toInstant().toEpochMilli()
+        val now = t("2026-12-13T10:00+08:00[Asia/Singapore]") // a Sunday
+        assertEquals("09:41", Format.asOf(t("2026-12-13T09:41+08:00[Asia/Singapore]"), now, sgt, us))
+        // NYSE close on Friday is Saturday 05:00 in Singapore.
+        assertEquals("Sat 05:00", Format.asOf(t("2026-12-11T16:00-05:00[America/New_York]"), now, sgt, us))
+        assertEquals("1 Dec", Format.asOf(t("2026-12-01T17:00+08:00[Asia/Singapore]"), now, sgt, us))
+    }
 }

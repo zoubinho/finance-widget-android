@@ -6,9 +6,9 @@ import dev.marketwidget.model.QuoteWithSeries
 import dev.marketwidget.model.SymbolMatch
 
 /**
- * Network-facing market data source. v1 will be Yahoo; a paid provider can replace it later.
- * Only workers and the config screen call this. The widget never does: it renders from
- * [WidgetDataSource], which is local-only.
+ * Network-facing market data source. v1 is Yahoo ([dev.marketwidget.data.yahoo.YahooQuoteProvider]);
+ * a paid provider can replace it later. Only workers and the app screen call this. The widget
+ * never does: it renders from [WidgetDataSource], which is local-only.
  */
 interface QuoteProvider {
     suspend fun quote(symbol: String, range: ChartRange): QuoteWithSeries

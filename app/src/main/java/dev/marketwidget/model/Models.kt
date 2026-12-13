@@ -1,9 +1,8 @@
 package dev.marketwidget.model
 
-/**
- * Chart ranges offered by the focus panel. The Yahoo range/interval pairs are the ones fixed
- * in the spec; they are unused until the data phase.
- */
+import kotlinx.serialization.Serializable
+
+/** Chart ranges offered by the focus panel, with the Yahoo range/interval pairs fixed in the spec. */
 enum class ChartRange(val label: String, val yahooRange: String, val yahooInterval: String) {
     D1("1D", "1d", "5m"),
     D5("5D", "5d", "15m"),
@@ -20,22 +19,28 @@ enum class ChartRange(val label: String, val yahooRange: String, val yahooInterv
 
 /**
  * Last known quote for one instrument. Every market field is nullable: a provider that does not
- * return a field leaves it null and the UI renders "—".
+ * return a field leaves it null and the UI renders "—". Stored in the cache as JSON, so new
+ * fields need a default.
  */
+@Serializable
 data class Quote(
     val symbol: String,
-    val shortName: String?,
-    val price: Double?,
-    val previousClose: Double?,
-    val currency: String?,
-    val exchangeName: String?,
-    val exchangeTimezone: String?,
-    val marketTimeEpochSec: Long?,
-    val dayHigh: Double?,
-    val dayLow: Double?,
-    val fiftyTwoWeekHigh: Double?,
-    val fiftyTwoWeekLow: Double?,
-    val volume: Long?,
+    val shortName: String? = null,
+    val price: Double? = null,
+    val previousClose: Double? = null,
+    val currency: String? = null,
+    val exchangeName: String? = null,
+    val exchangeTimezone: String? = null,
+    /** Yahoo's `instrumentType`: EQUITY, INDEX, CURRENCY, CRYPTOCURRENCY, FUTURE, ETF… */
+    val instrumentType: String? = null,
+    /** When the exchange last printed this price (Yahoo `regularMarketTime`), epoch seconds. */
+    val marketTimeEpochSec: Long? = null,
+    val dayHigh: Double? = null,
+    val dayLow: Double? = null,
+    val fiftyTwoWeekHigh: Double? = null,
+    val fiftyTwoWeekLow: Double? = null,
+    val volume: Long? = null,
+    /** When this device fetched it. */
     val fetchedAtMillis: Long,
 ) {
     val change: Double?
@@ -47,6 +52,10 @@ data class Quote(
             val base = previousClose ?: return null
             return if (base == 0.0) null else c / base * 100.0
         }
+
+    /** The time the price refers to: the exchange's print time, else the fetch time. */
+    val asOfMillis: Long
+        get() = marketTimeEpochSec?.times(1000) ?: fetchedAtMillis
 }
 
 data class SeriesPoint(val epochSec: Long, val close: Double)

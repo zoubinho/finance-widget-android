@@ -1,0 +1,123 @@
+package dev.marketwidget.data
+
+import android.content.Context
+import android.util.Log
+import dev.marketwidget.BuildConfig
+import dev.marketwidget.data.http.HttpGet
+import dev.marketwidget.data.http.RecordingHttp
+import dev.marketwidget.data.http.UrlConnectionHttp
+import dev.marketwidget.data.store.CacheSnapshot
+import dev.marketwidget.data.store.MarketStore
+import dev.marketwidget.data.yahoo.YahooQuoteProvider
+import dev.marketwidget.model.ChartRange
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import java.io.File
+import java.io.IOException
+
+/**
+ * The one place that talks to both the network and the cache. Workers and the app screen call
+ * it; the widget only reads [snapshots].
+ */
+class MarketRepository private constructor(context: Context) {
+    private val store = MarketStore(context)
+    val status = RefreshStatus(context)
+    val provider: YahooQuoteProvider = YahooQuoteProvider(httpFor(context))
+    private val clock: () -> Long = System::currentTimeMillis
+
+    val snapshots: Flow<CacheSnapshot> get() = store.snapshots
+
+    suspend fun snapshot(): CacheSnapshot = store.snapshot()
+
+    suspend fun watchlist(): List<String> = store.watchlist()
+
+    enum class Outcome { UPDATED, FRESH, RATE_LIMITED, NETWORK_ERROR, FAILED }
+
+    /**
+     * Fetch the quote and 1D series for [symbol], plus the [range] series when it is not 1D.
+     * Skips the network when the cache is younger than [freshForMs] of each range.
+     */
+    suspend fun refreshFocus(symbol: String, range: ChartRange, force: Boolean = false): Outcome {
+        val now = clock()
+        val snap = store.snapshot()
+        val needed = listOf(ChartRange.D1, range).distinct().filter { r ->
+            force || isStale(snap.series(symbol, r)?.fetchedAtMillis, r, now) ||
+                (r == ChartRange.D1 && isStale(snap.quote(symbol)?.fetchedAtMillis, r, now))
+        }
+        if (needed.isEmpty()) return Outcome.FRESH
+        return guarded("focus $symbol ${range.label}") {
+            val fetched = needed.map { provider.quote(symbol, it) }
+            // Only the 1D response carries the day's previous close, so only it updates the quote.
+            val quotes = fetched.filter { it.series.range == ChartRange.D1 }.map { it.quote }
+            store.updateCache { it.withQuotes(quotes).withSeries(fetched.map { f -> f.series }) }
+            status.onSuccess(clock())
+            "$symbol ${needed.joinToString(",") { it.label }}"
+        }
+    }
+
+    /** Refresh list quotes (and their 1D series) for [symbols]. */
+    suspend fun refreshList(symbols: List<String>): Outcome {
+        if (symbols.isEmpty()) return Outcome.FRESH
+        return guarded("list ${symbols.size} symbols") {
+            val fetched = provider.listQuotes(symbols)
+            store.updateCache { it.withQuotes(fetched.map { f -> f.quote }).withSeries(fetched.map { f -> f.series }) }
+            status.onSuccess(clock(), provider.lastListSource)
+            "${fetched.size}/${symbols.size} quotes via ${provider.lastListSource}"
+        }
+    }
+
+    private suspend fun guarded(what: String, block: suspend () -> String): Outcome {
+        val now = clock()
+        if (status.isRateLimited(now)) {
+            Log.i(TAG, "$what: skipped, rate limited until ${status.rateLimitedUntil}")
+            return Outcome.RATE_LIMITED
+        }
+        return try {
+            Log.i(TAG, "$what: ${block()}")
+            Outcome.UPDATED
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RateLimitedException) {
+            status.onRateLimited(clock(), e.retryAfterSec)
+            Log.w(TAG, "$what: HTTP 429, backing off")
+            Outcome.RATE_LIMITED
+        } catch (e: IOException) {
+            status.onError(clock(), YahooQuoteProvider.describe(e))
+            Log.w(TAG, "$what: ${YahooQuoteProvider.describe(e)}")
+            Outcome.NETWORK_ERROR
+        } catch (e: Exception) {
+            status.onError(clock(), YahooQuoteProvider.describe(e))
+            Log.w(TAG, "$what: ${YahooQuoteProvider.describe(e)}")
+            Outcome.FAILED
+        }
+    }
+
+    companion object {
+        const val TAG = "MarketData"
+
+        /** Cache age under which a tap does not refetch. Daily bars change slowly. */
+        fun freshForMs(range: ChartRange): Long = when (range) {
+            ChartRange.D1 -> 60_000
+            ChartRange.D5 -> 5 * 60_000
+            ChartRange.M1, ChartRange.Y1 -> 30 * 60_000
+        }
+
+        internal fun isStale(fetchedAt: Long?, range: ChartRange, now: Long) =
+            fetchedAt == null || now - fetchedAt >= freshForMs(range)
+
+        /** Debug builds record raw responses while `files/http-log` exists (see [RecordingHttp]). */
+        fun httpLogDir(context: Context) = File(context.filesDir, "http-log")
+
+        private fun httpFor(context: Context): HttpGet {
+            val base = UrlConnectionHttp()
+            return if (BuildConfig.DEBUG) RecordingHttp(base, httpLogDir(context)) else base
+        }
+
+        @Volatile private var instance: MarketRepository? = null
+
+        fun get(context: Context): MarketRepository =
+            instance ?: synchronized(this) {
+                instance ?: MarketRepository(context.applicationContext).also { instance = it }
+            }
+    }
+}
