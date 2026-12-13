@@ -53,8 +53,12 @@ The script only needs `adb`, so it also runs against your own phone or emulator:
 tools/widget_smoke_test.sh build/smoke
 ```
 
-The emulator runs a stock launcher, not the Pixel Launcher, with different grid sizes, so it
-does not replace the device check below.
+Covered: pinning, in-place focus and range switching (including which row and chip are drawn
+highlighted), cover and inner screens, focus surviving fold/unfold, Glance errors and app crashes.
+Not covered yet: the 2×2 tap-to-cycle layout, two widgets side by side, reboot, real data.
+
+The emulator image runs the Pixel Launcher, but its grid, density and touch handling are not your
+phone's, so it does not replace the device check below.
 
 ## Phase 1 device checklist
 
