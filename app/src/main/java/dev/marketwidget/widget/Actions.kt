@@ -21,10 +21,11 @@ import dev.marketwidget.work.RefreshScheduler
 class SelectSymbolAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val symbol = parameters[WidgetParams.Symbol] ?: return
-        var range = ChartRange.Default
+        val default = MarketRepository.get(context).settings().defaultRange
+        var range = default
         updateAppWidgetState(context, glanceId) {
             it[WidgetKeys.FocusedSymbol] = symbol
-            range = ChartRange.fromKey(it[WidgetKeys.Range])
+            range = it.rangeOr(default)
         }
         MarketWidget().update(context, glanceId)
         RefreshScheduler.refreshFocus(context, symbol, range)
@@ -49,14 +50,16 @@ class SetRangeAction : ActionCallback {
 /** Small layout tapped: move focus to the next symbol on the watchlist, wrapping around. */
 class CycleSymbolAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val watchlist = MarketRepository.get(context).watchlist()
+        val repo = MarketRepository.get(context)
+        val watchlist = repo.watchlist()
+        val default = repo.settings().defaultRange
         var next: String? = null
-        var range = ChartRange.Default
+        var range = default
         updateAppWidgetState(context, glanceId) { prefs ->
             val current = resolveFocus(watchlist, prefs[WidgetKeys.FocusedSymbol])
             next = nextSymbol(watchlist, current)
             next?.let { prefs[WidgetKeys.FocusedSymbol] = it }
-            range = ChartRange.fromKey(prefs[WidgetKeys.Range])
+            range = prefs.rangeOr(default)
         }
         MarketWidget().update(context, glanceId)
         next?.let { RefreshScheduler.refreshFocus(context, it, range) }

@@ -2,6 +2,9 @@ package dev.marketwidget.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 /**
  * Last successful refresh, last error, and the 429 back-off gate. Small and read by the app
@@ -44,6 +47,14 @@ class RefreshStatus(context: Context) {
     }
 
     fun isRateLimited(now: Long): Boolean = now < rateLimitedUntil
+
+    /** Emits once now and after every change (workers run in this process). */
+    fun changes(): Flow<Unit> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(Unit) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        send(Unit)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     private companion object {
         const val LAST_SUCCESS = "last_success"

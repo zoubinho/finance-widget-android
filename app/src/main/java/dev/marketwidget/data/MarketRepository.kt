@@ -12,6 +12,8 @@ import dev.marketwidget.data.store.ThemeMode
 import dev.marketwidget.data.store.MarketStore
 import dev.marketwidget.data.yahoo.YahooQuoteProvider
 import dev.marketwidget.model.ChartRange
+import dev.marketwidget.model.Quote
+import dev.marketwidget.model.SymbolMatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -39,6 +41,79 @@ class MarketRepository private constructor(context: Context) {
     suspend fun settings(): AppSettings = store.settings.first()
 
     suspend fun setTheme(mode: ThemeMode) = store.updateSettings { it.copy(theme = mode) }
+
+    suspend fun setDefaultRange(range: ChartRange) = store.updateSettings { it.copy(defaultRange = range) }
+
+    // ---- watchlist edits (the app screen) ----
+
+    val watchlistFlow: Flow<List<String>> get() = store.watchlistFlow
+
+    suspend fun addSymbol(symbol: String): AddResult {
+        var result = AddResult.INVALID
+        store.updateWatchlist { list -> WatchlistEdits.add(list, symbol).also { result = it.second }.first }
+        return result
+    }
+
+    /** Removes [symbol]; returns where it was, for undo (-1 if it was not there). */
+    suspend fun removeSymbol(symbol: String): Int {
+        var index = -1
+        store.updateWatchlist { list -> index = list.indexOf(symbol); WatchlistEdits.remove(list, symbol) }
+        return index
+    }
+
+    suspend fun restoreSymbol(symbol: String, index: Int) {
+        store.updateWatchlist { WatchlistEdits.insert(it, symbol, index) }
+    }
+
+    /** Store a dragged order; ignored if the list changed underneath. Returns the stored list. */
+    suspend fun reorder(wanted: List<String>): List<String> =
+        store.updateWatchlist { WatchlistEdits.reorder(it, wanted) }
+
+    /** Drop cached quotes and series of symbols no longer on the watchlist. */
+    suspend fun pruneCache() {
+        val keep = store.watchlist()
+        store.updateCache { it.retainOnly(keep) }
+    }
+
+    // ---- search and look-up (the app screen) ----
+
+    /** Yahoo symbol search. Throws on failure; [RateLimitedException] while backing off after a 429. */
+    suspend fun search(query: String): List<SymbolMatch> {
+        val now = clock()
+        if (status.isRateLimited(now)) throw RateLimitedException((status.rateLimitedUntil - now) / 1000)
+        return try {
+            provider.search(query)
+        } catch (e: RateLimitedException) {
+            status.onRateLimited(clock(), e.retryAfterSec)
+            throw e
+        }
+    }
+
+    sealed interface LookUp {
+        data class Found(val quote: Quote) : LookUp
+        data object NotFound : LookUp
+        /** Could not ask Yahoo (offline, 429, server error): the symbol may still be fine. */
+        data class Unverified(val reason: String) : LookUp
+    }
+
+    /** Check a typed symbol against Yahoo before adding it; a found quote goes into the cache. */
+    suspend fun lookUp(symbol: String): LookUp {
+        if (status.isRateLimited(clock())) return LookUp.Unverified("paused after Yahoo rate-limited this phone")
+        return try {
+            val fetched = provider.quote(symbol, ChartRange.D1)
+            store.updateCache { it.withQuotes(listOf(fetched.quote)).withSeries(listOf(fetched.series)) }
+            LookUp.Found(fetched.quote)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SymbolNotFoundException) {
+            LookUp.NotFound
+        } catch (e: RateLimitedException) {
+            status.onRateLimited(clock(), e.retryAfterSec)
+            LookUp.Unverified("Yahoo rate limit")
+        } catch (e: Exception) {
+            LookUp.Unverified(YahooQuoteProvider.describe(e))
+        }
+    }
 
     enum class Outcome { UPDATED, FRESH, RATE_LIMITED, NETWORK_ERROR, FAILED }
 

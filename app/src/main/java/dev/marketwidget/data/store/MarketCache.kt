@@ -12,9 +12,13 @@ import kotlin.math.abs
 @Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** App-level settings shared by every widget instance. Phase 4 adds the default range here. */
+/** App-level settings shared by every widget instance. */
 @Serializable
-data class AppSettings(val theme: ThemeMode = ThemeMode.SYSTEM)
+data class AppSettings(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** Chart range of a widget whose range chips were never tapped. */
+    val defaultRange: ChartRange = ChartRange.Default,
+)
 
 /** The ordered watchlist, shared by every widget instance. */
 @Serializable

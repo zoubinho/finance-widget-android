@@ -4,12 +4,18 @@ kotlin = "2.5.0"
 glance = "1.2.0"
 work = "2.12.0"
 serialization = "1.13.0"
+# Phase 4 config screen: the spec's "Compose activity".
+composeBom = "2026.12.00"
+activityCompose = "1.13.0"
 junit = "4.13.2"
 
 [libraries]
 androidx-glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 androidx-work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

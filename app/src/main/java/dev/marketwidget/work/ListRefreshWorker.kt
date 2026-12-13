@@ -16,6 +16,7 @@ import dev.marketwidget.data.resolveFocus
 import dev.marketwidget.model.ChartRange
 import dev.marketwidget.widget.MarketWidget
 import dev.marketwidget.widget.WidgetKeys
+import dev.marketwidget.widget.rangeOr
 
 /**
  * The periodic refresh (and its one-off "now" variant): list quotes for symbols whose market is
@@ -31,6 +32,7 @@ class ListRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
             return Result.success()
         }
         val repo = MarketRepository.get(applicationContext)
+        repo.pruneCache() // symbols removed from the watchlist
         val snapshot = repo.snapshot()
         val now = System.currentTimeMillis()
         val watchlist = snapshot.watchlist()
@@ -42,7 +44,7 @@ class ListRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
 
         val outcomes = mutableListOf(repo.refreshList(due))
-        for ((symbol, range) in focusedPairs(watchlist)) {
+        for ((symbol, range) in focusedPairs(watchlist, repo.settings().defaultRange)) {
             if (Outcome.RATE_LIMITED in outcomes) break
             // Closed markets keep their cached chart unless it was never fetched.
             if (force || symbol in due || snapshot.series(symbol, range) == null) {
@@ -61,12 +63,12 @@ class ListRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
     }
 
     /** (focused symbol, range) of every placed widget, deduplicated. */
-    private suspend fun focusedPairs(watchlist: List<String>): Set<Pair<String, ChartRange>> {
+    private suspend fun focusedPairs(watchlist: List<String>, defaultRange: ChartRange): Set<Pair<String, ChartRange>> {
         val ids = GlanceAppWidgetManager(applicationContext).getGlanceIds(MarketWidget::class.java)
         return ids.mapNotNull { id ->
             val prefs = MarketWidget().getAppWidgetState<Preferences>(applicationContext, id)
             val symbol = resolveFocus(watchlist, prefs[WidgetKeys.FocusedSymbol]) ?: return@mapNotNull null
-            symbol to ChartRange.fromKey(prefs[WidgetKeys.Range])
+            symbol to prefs.rangeOr(defaultRange)
         }.toSet()
     }
 

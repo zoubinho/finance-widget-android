@@ -10,6 +10,7 @@ import androidx.datastore.dataStoreFile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -17,7 +18,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * App-level storage: two typed DataStore files, JSON-encoded with kotlinx.serialization. DataStore
+ * App-level storage: three typed DataStore files (watchlist, cache, settings), JSON-encoded with kotlinx.serialization. DataStore
  * writes atomically and survives reboots and app updates. The watchlist and the cache are separate
  * files so a cache write can never damage the watchlist.
  *
@@ -53,6 +54,12 @@ class MarketStore(context: Context) {
     suspend fun snapshot(): CacheSnapshot = snapshots.first()
 
     suspend fun watchlist(): List<String> = watchlistStore.data.first().symbols
+
+    val watchlistFlow: Flow<List<String>> = watchlistStore.data.map { it.symbols }
+
+    /** Atomic read-modify-write of the ordered watchlist; returns the stored result. */
+    suspend fun updateWatchlist(transform: (List<String>) -> List<String>): List<String> =
+        watchlistStore.updateData { Watchlist(transform(it.symbols)) }.symbols
 
     suspend fun updateCache(transform: (MarketCache) -> MarketCache) {
         cacheStore.updateData { transform(it) }

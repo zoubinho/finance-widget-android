@@ -18,7 +18,7 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
-import androidx.glance.action.actionStartActivity
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.appWidgetBackground
@@ -231,7 +231,7 @@ private fun SettingsButton() {
         modifier = GlanceModifier
             .size(32.dp)
             .cornerRadius(16.dp)
-            .clickable(actionStartActivity<MainActivity>())
+            .clickable(actionStartActivity(MainActivity.intentFor(LocalContext.current, LocalAppWidgetId.current)))
             .padding(7.dp),
     )
 }

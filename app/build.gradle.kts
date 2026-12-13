@@ -6,14 +6,17 @@ plugins {
 
 android {
     namespace = "dev.marketwidget"
-    compileSdk = 37
+    // 37.2: Compose 1.13 (config screen) compiles against it. Behaviour follows targetSdk, unchanged.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "dev.marketwidget"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0-phase3"
+        versionCode = 4
+        versionName = "0.4.0-phase4"
     }
 
     buildTypes {
@@ -36,6 +39,9 @@ dependencies {
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.serialization.json)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.activity.compose)
 
     testImplementation(libs.junit)
 }

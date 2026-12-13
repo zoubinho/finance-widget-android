@@ -2,6 +2,8 @@
 <!--
     updatePeriodMillis is 0 on purpose: WorkManager owns refresh (phase 2).
     Default placement is 4x4; it resizes down to 2x2 (small layout) and up as far as the launcher allows.
+    The app screen is the configuration activity, but optional (placing a widget does not open it:
+    the shared watchlist is ready) and reconfigurable (long-press the widget for its settings).
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
@@ -14,4 +16,6 @@
     android:targetCellHeight="4"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:configure="dev.marketwidget.app.MainActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

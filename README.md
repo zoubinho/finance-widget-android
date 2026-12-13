@@ -10,8 +10,8 @@ with an on-device check after each one.
 |---|---|---|
 | 1 | Interaction spike with fake data: tap-to-focus, range chips, responsive layouts | Done |
 | 2 | `QuoteProvider` + Yahoo, parser fixtures and tests, cache, workers | Done |
-| 3 | Chart scaling and session axis, stats, staleness, widget theme (light / dark / system) | **Ready for device check** |
-| 4 | Config screen: search, add/remove/reorder, settings | Not started |
+| 3 | Chart scaling and session axis, stats, staleness, widget theme (light / dark / system) | Done |
+| 4 | Config screen: search, add/remove/reorder, default range, settings | **Ready for device check** |
 | 5 | Hardening: 429/backoff, offline, reboot, empty/invalid symbols, battery | Not started |
 
 ## Build and install
@@ -57,6 +57,9 @@ Covered: live Yahoo data (the app's own endpoint check, prices filling the widge
 on tap), pinning, in-place focus and range switching (including which row and chip are drawn
 highlighted), cover and inner screens, focus surviving fold/unfold, Glance errors and app crashes.
 Also: the Dark widget theme, and "Follow system" switching with the phone's dark mode.
+App screen: search and add, an unknown typed symbol refused, a typed symbol added, drag to reorder
+(checked in the widget), remove and Undo, default range saved, the widget's edit icon opening the
+screen and Done returning home, the screen on the cover display and in dark mode.
 Not covered yet: the 2×2 tap-to-cycle layout, two widgets side by side, reboot, offline, staleness.
 
 The debug build records the last raw response per Yahoo endpoint while `files/http-log` exists in
@@ -66,6 +69,21 @@ responses, fetched by the app itself.
 
 The emulator image runs the Pixel Launcher, but its grid, density and touch handling are not your
 phone's, so it does not replace the device check below.
+
+## Phase 4 device checklist
+
+Open the app (or tap ✎ on the widget):
+
+- [ ] Search "dbs" or "toyota": results within a second or so; + adds a symbol, ✓ marks ones already on the list.
+- [ ] Type a symbol in full (e.g. `7974.T`): "Add as typed" checks it with Yahoo first; a typo
+      (e.g. `D05.SX`) is refused with a hint about suffixes instead of landing on the widget.
+- [ ] Drag ☰ to reorder; the widget list follows the new order. On the cover screen, dragging to
+      the top or bottom edge scrolls the list.
+- [ ] ✕ removes a symbol; Undo in the bar at the bottom puts it back in place.
+- [ ] Default chart range: a new widget (or one whose chips you never tapped) opens on it.
+- [ ] From the widget's ✎, **Done** goes back to the home screen. Long-press the widget → its
+      settings open the same screen. Placing a widget does not open it.
+- [ ] Data: "Refresh now" shows Refreshing…, then a new "Last refresh" time.
 
 ## Phase 3 device checklist
 
@@ -112,6 +130,11 @@ Phase 1 checks still apply: in-place focus, highlights, 2×2 cycling, two widget
 - **Yahoo** (`YahooQuoteProvider`): v8 chart for quotes and series, v7 spark for the list with a
   fallback to per-symbol chart calls (max 4 in parallel), v1 search. Browser User-Agent. On HTTP
   429 all requests pause (Retry-After, else 1, 2, 4… up to 30 min) and cached data keeps showing.
+- **App screen** (`app/`, Compose Material 3): edits the shared watchlist and settings; every change
+  redraws all widgets at once. Search is Yahoo's, debounced 350 ms. A symbol typed by hand is
+  fetched once before it is added, so a typo never reaches the widget. The watchlist holds up to
+  30 symbols. Writes run in an app-wide scope, so closing the screen right after a tap loses nothing.
+- **Default range**: a widget uses the range picked on its chips, else the app's default range.
 - **Storage**: typed DataStore files (`watchlist.json`, `market_cache.json`, `settings.json`) encoded with
   kotlinx.serialization. Room would need the KSP annotation processor, which the spec does not list.
 
@@ -127,11 +150,13 @@ app/src/main/java/dev/marketwidget/
   data/store/   MarketStore (DataStore), MarketCache, CacheSnapshot
   work/         RefreshFocusWorker, ListRefreshWorker, RefreshScheduler
   widget/       MarketWidget + receiver, actions, layouts, chart renderer, formatting
-  app/          MainActivity (placeholder; Compose editor in phase 4)
+  app/          MainActivity (also the widget configuration activity), ConfigScreen (Compose),
+                ConfigViewModel, ReorderState (drag to reorder, no library)
 ```
 
 ## Toolchain
 
-AGP 9.5.3 (Kotlin built in), Kotlin 2.5.0 with the Compose compiler plugin (Glance needs it),
-Gradle 9.9.4, Glance 1.2.0, WorkManager 2.12.0, kotlinx.serialization 1.13.0, compileSdk/targetSdk 37,
-minSdk 31. JUnit 4 for unit tests. No foreground service: WorkManager's is removed from the manifest.
+AGP 9.5.3 (Kotlin built in), Kotlin 2.5.0 with the Compose compiler plugin, Gradle 9.9.4,
+Glance 1.2.0, WorkManager 2.12.0, kotlinx.serialization 1.13.0, Compose BOM 2026.12.00 (Material 3
+1.5.0) with activity-compose 1.13.0 for the app screen. compileSdk 37.2 (Compose 1.13 needs ≥ 37.1),
+targetSdk 37, minSdk 31. JUnit 4 for unit tests. No foreground service: WorkManager's is removed from the manifest.

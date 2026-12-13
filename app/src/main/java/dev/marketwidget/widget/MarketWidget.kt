@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.glance.GlanceId
 import androidx.glance.GlanceTheme
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
@@ -16,7 +17,6 @@ import androidx.glance.currentState
 import androidx.glance.state.GlanceStateDefinition
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import dev.marketwidget.data.MarketRepository
-import dev.marketwidget.model.ChartRange
 import dev.marketwidget.work.RefreshScheduler
 
 class MarketWidget : GlanceAppWidget() {
@@ -30,6 +30,7 @@ class MarketWidget : GlanceAppWidget() {
         val repo = MarketRepository.get(context)
         val initial = repo.snapshot()
         val initialSettings = repo.settings()
+        val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         provideContent {
             // Re-renders by itself when a worker writes the cache, or the theme changes, while
             // this session is alive.
@@ -39,10 +40,13 @@ class MarketWidget : GlanceAppWidget() {
             val model = WidgetModel.build(
                 source = snapshot,
                 storedFocus = prefs[WidgetKeys.FocusedSymbol],
-                range = ChartRange.fromKey(prefs[WidgetKeys.Range]),
+                range = prefs.rangeOr(settings.defaultRange),
             )
             val colors = WidgetTheme.colorsFor(settings.theme)
-            CompositionLocalProvider(LocalMarketPalette provides MarketPalette.of(settings.theme)) {
+            CompositionLocalProvider(
+                LocalMarketPalette provides MarketPalette.of(settings.theme),
+                LocalAppWidgetId provides appWidgetId,
+            ) {
                 if (colors == null) {
                     GlanceTheme { MarketWidgetContent(model) }
                 } else {
