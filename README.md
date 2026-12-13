@@ -9,7 +9,7 @@ with an on-device check after each one.
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Interaction spike with fake data: tap-to-focus, range chips, responsive layouts | Done |
-| 2 | `QuoteProvider` + Yahoo, parser fixtures and tests, cache, workers | **In progress** |
+| 2 | `QuoteProvider` + Yahoo, parser fixtures and tests, cache, workers | **Ready for device check** |
 | 3 | Chart polish, stats, staleness indicator | Not started |
 | 4 | Config screen: search, add/remove/reorder, settings | Not started |
 | 5 | Hardening: 429/backoff, offline, reboot, empty/invalid symbols, battery | Not started |
