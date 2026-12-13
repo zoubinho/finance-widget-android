@@ -320,7 +320,8 @@ private fun ChartImage(series: PriceSeries?, quote: Quote?, stale: Boolean, widt
         series.isUp(quote) -> palette.up
         else -> palette.down
     }
-    val baselineLabel = series.baseline?.let { "prev " + Format.price(series.symbol, it) }
+    // The off-range "prev" label needs room; the 2x2 sparkline goes without it.
+    val baselineLabel = series.baseline?.takeIf { height >= 64.dp }?.let { "prev " + Format.price(series.symbol, it) }
     val bitmap = remember(series, widthPx, heightPx, lineColor, palette) {
         ChartRenderer.render(
             times = series.points.map { it.epochSec },
