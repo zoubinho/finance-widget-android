@@ -107,13 +107,16 @@ shot 01-app
 
 echo "== pin the widget from the app"
 tap "Add widget to home screen" || bad "pin button"
-sleep "$WAIT"
+# Pixel Launcher / Launcher3 pin sheet; wording differs between versions. Its button appears only
+# once the widget preview has loaded, which can take a while on a busy emulator: poll for it.
+pin_button() { texts | grep -m1 -xE 'Add to home screen|ADD TO HOME SCREEN|Add automatically|ADD AUTOMATICALLY'; }
+btn=""
+for _ in $(seq 1 15); do btn=$(pin_button) && break; sleep 2; done
 shot 02-pin-dialog
-# Pixel Launcher / Launcher3 pin sheet; wording differs between versions.
-if tap "Add to home screen" || tap "ADD TO HOME SCREEN" || tap "Add automatically" || tap "ADD AUTOMATICALLY"; then
+if [ -n "$btn" ] && tap "$btn"; then
     ok "pin dialog accepted"
 else
-    bad "pin dialog button not found"
+    bad "pin dialog button not found after 30 s"
 fi
 $ADB shell input keyevent KEYCODE_HOME; sleep "$WAIT"
 
