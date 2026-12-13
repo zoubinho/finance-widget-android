@@ -28,6 +28,8 @@ jobs:
     timeout-minutes: 45
     env:
       AVD_IMAGE: "system-images;android-37.0;google_apis;x86_64"
+      # avdmanager and the emulator otherwise disagree on where AVDs live on this runner.
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v5
 
@@ -45,8 +47,10 @@ jobs:
           sudo docker image prune -af > /dev/null 2>&1 || true
           df -h /
 
-      - name: Enable KVM
+      - name: Enable KVM and emulator libraries
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpulse0 > /dev/null
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -66,7 +70,9 @@ jobs:
       - name: Boot Pixel Fold emulator
         timeout-minutes: 20
         run: |
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n fold -k "$AVD_IMAGE" -d pixel_fold --force
+          emulator -list-avds
           emulator -version | head -1
           emulator -accel-check || true
           df -h /
