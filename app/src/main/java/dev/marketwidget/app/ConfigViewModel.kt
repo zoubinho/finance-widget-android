@@ -136,7 +136,8 @@ class ConfigViewModel(app: Application) : AndroidViewModel(app) {
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
             val next = try {
-                SearchUi(q, repo.search(q), loading = false, typed = typed)
+                // Distinct: the list keys on the symbol.
+                SearchUi(q, repo.search(q).distinctBy { it.symbol }, loading = false, typed = typed)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -209,17 +210,22 @@ class ConfigViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Counts drags, so a drop still being saved never clears the order of a newer drag. */
+    @Volatile private var dragId = 0
+
     fun startDrag() {
+        dragId++
         dragOrder.value = rows.value?.map { it.symbol }
     }
 
     /** The dragged row passed over [target]: take its place on screen. */
     fun dragOver(symbol: String, target: String) {
-        dragOrder.update { order -> order?.let { WatchlistEdits.move(it, symbol, target) } }
+        dragOrder.update { order -> (order ?: snapshot.value?.symbols)?.let { WatchlistEdits.move(it, symbol, target) } }
     }
 
     fun endDrag() {
         val wanted = dragOrder.value ?: return
+        val id = dragId
         if (wanted == snapshot.value?.symbols) {
             dragOrder.value = null // dropped where it started
             return
@@ -228,7 +234,7 @@ class ConfigViewModel(app: Application) : AndroidViewModel(app) {
             val stored = repo.reorder(wanted)
             // Drop the on-screen order only once the store shows the new one: no jump back.
             withTimeoutOrNull(2_000) { snapshot.first { it?.symbols == stored } }
-            dragOrder.value = null
+            if (dragId == id) dragOrder.value = null
             if (stored == wanted) {
                 MarketWidget().updateAll(context)
             } else {

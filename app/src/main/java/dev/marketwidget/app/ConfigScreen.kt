@@ -116,7 +116,7 @@ fun ConfigScreen(vm: ConfigViewModel, showDone: Boolean, onDone: () -> Unit) {
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding()) },
     ) { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
@@ -137,7 +137,7 @@ private fun SearchField(vm: ConfigViewModel) {
         value = vm.query,
         onValueChange = vm::onQueryChange,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("search_field"),
-        placeholder = { Text("Add a symbol: search or type, e.g. D05.SI") },
+        placeholder = { Text("Search or type a symbol", maxLines = 1) },
         leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
         trailingIcon = {
             if (vm.query.isNotEmpty()) {
@@ -166,6 +166,8 @@ private fun SearchResults(vm: ConfigViewModel) {
     val rows by vm.rows.collectAsState()
     val onList = rows.orEmpty().map { it.symbol }.toSet()
     val typed = search.typed?.takeIf { t -> search.matches.none { it.symbol == t } }
+    // "7974.t" is a ticker: offer it first. "apple" is more likely a name: results first.
+    val typedFirst = typed != null && (search.matches.isEmpty() || typed.any { it.isDigit() || it in ".^=-" })
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item("progress") {
@@ -173,7 +175,7 @@ private fun SearchResults(vm: ConfigViewModel) {
                 if (search.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
-        if (typed != null) {
+        if (typed != null && typedFirst) {
             item("typed") {
                 val error = notFound[typed]
                 ResultRow(
@@ -198,6 +200,19 @@ private fun SearchResults(vm: ConfigViewModel) {
         }
         items(search.matches, key = { "match:" + it.symbol }) { match ->
             MatchRow(match, rowState(match.symbol, onList, adding)) { vm.addMatch(match) }
+        }
+        if (typed != null && !typedFirst) {
+            item("typed") {
+                val error = notFound[typed]
+                ResultRow(
+                    headline = "Add “$typed” as typed",
+                    supporting = error ?: if (typed in onList) "Already on the watchlist" else "Checked with Yahoo before it is added",
+                    supportingIsError = error != null,
+                    state = rowState(typed, onList, adding),
+                    addLabel = "Add $typed as typed",
+                    onAdd = { vm.addTyped(typed) },
+                )
+            }
         }
         if (!search.loading && search.error == null && search.matches.isEmpty()) {
             item("none") {
@@ -329,7 +344,7 @@ private fun MainList(vm: ConfigViewModel) {
         }
         if (list.size > 1) {
             item("reorder-hint") {
-                Hint("Drag ☰ to reorder. The widget lists symbols in this order.")
+                Hint("Drag a row by its handle to reorder. The widget lists symbols in this order.")
             }
         }
 

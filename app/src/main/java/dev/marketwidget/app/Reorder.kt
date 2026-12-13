@@ -13,10 +13,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Drag-to-reorder for watchlist rows inside a LazyColumn that also holds other items. No library:
- * the dragged row follows the finger via [offset]; when its centre passes over another row,
- * [onMove] swaps them in the (on-screen) order and [offset] is corrected so the row stays under
- * the finger. Near the top or bottom edge the list scrolls by itself.
+ * Drag-to-reorder for watchlist rows inside a LazyColumn that also holds other items. No library.
+ *
+ * The dragged row's on-screen top ([top], viewport coordinates) follows the finger and nothing
+ * else; it is drawn at that position by translating it from wherever its slot currently is
+ * ([offset], read at draw time). When its centre passes over another row, [onMove] moves it there
+ * in the on-screen order. Further moves wait until the list has been laid out with the last one:
+ * pointer events arrive faster than frames, and measuring against a stale layout would swap back.
+ * Near the top or bottom edge the list scrolls by itself; the row stays under the finger.
  *
  * Rows are recognised by their LazyColumn key: [rowKey].
  */
@@ -29,76 +33,83 @@ class ReorderState(
     var dragging by mutableStateOf<String?>(null)
         private set
 
-    /** How far the dragged row is drawn from its slot, in px. */
-    var offset by mutableFloatStateOf(0f)
-        private set
+    private var startTop = 0f
+    private var dragged by mutableFloatStateOf(0f)
 
+    /** LazyColumn index the dragged row moves to with the last [onMove], until layout shows it there. */
+    private var awaitIndex: Int? = null
     private var autoScroll: Job? = null
 
+    private val top: Float get() = startTop + dragged
+
+    /** Translation that draws the dragged row at [top]. Reads layout state: call it at draw time. */
+    val offset: Float
+        get() {
+            val symbol = dragging ?: return 0f
+            val slot = rowInfo(symbol) ?: return 0f
+            return top - slot.offset
+        }
+
     fun start(symbol: String) {
+        val info = rowInfo(symbol) ?: return
         dragging = symbol
-        offset = 0f
+        startTop = info.offset.toFloat()
+        dragged = 0f
+        awaitIndex = null
         autoScroll?.cancel()
         autoScroll = scope.launch { autoScrollWhileDragging() }
     }
 
     fun drag(dy: Float) {
         if (dragging == null) return
-        offset += dy
-        swapIfNeeded()
+        dragged += dy
+        moveIfNeeded()
     }
 
     fun stop() {
         dragging = null
-        offset = 0f
+        dragged = 0f
+        awaitIndex = null
         autoScroll?.cancel()
     }
 
     private fun rowInfo(symbol: String): LazyListItemInfo? =
         listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == rowKey(symbol) }
 
-    private fun swapIfNeeded() {
+    private fun moveIfNeeded() {
         val symbol = dragging ?: return
         val current = rowInfo(symbol) ?: return
-        val centre = current.offset + offset + current.size / 2f
+        awaitIndex?.let { if (current.index != it) return else awaitIndex = null }
+        val centre = top + current.size / 2f
         val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
             info.key != current.key && symbolOf(info.key) != null &&
                 centre > info.offset && centre < info.offset + info.size
         } ?: return
-        onMove(symbol, symbolOf(target.key)!!)
-        // Where the row's slot will be after the move; keep it drawn where it is now.
-        val newSlot = if (target.index > current.index) target.offset + target.size - current.size else target.offset
-        offset += current.offset - newSlot
         // LazyColumn keeps its first visible item fixed; moving that item would jump the list.
         val first = listState.firstVisibleItemIndex
-        if (current.index == first || target.index == first) {
-            val firstOffset = listState.firstVisibleItemScrollOffset
-            scope.launch { listState.scrollToItem(first, firstOffset) }
-        }
+        val keepScroll = current.index == first || target.index == first
+        val firstOffset = listState.firstVisibleItemScrollOffset
+        onMove(symbol, symbolOf(target.key)!!)
+        awaitIndex = target.index
+        if (keepScroll) scope.launch { listState.scrollToItem(first, firstOffset) }
     }
 
     private suspend fun autoScrollWhileDragging() {
         while (true) {
             val symbol = dragging ?: return
-            val current = rowInfo(symbol)
-            val speed = if (current == null) 0f else {
+            val size = rowInfo(symbol)?.size
+            val speed = if (size == null) 0f else {
                 val info = listState.layoutInfo
-                val top = current.offset + offset
-                val bottom = top + current.size
                 val start = info.viewportStartOffset.toFloat()
                 val end = info.viewportEndOffset.toFloat()
                 when {
                     top < start + edgePx -> -MAX_SPEED_PX * ((start + edgePx - top) / edgePx).coerceAtMost(1f)
-                    bottom > end - edgePx -> MAX_SPEED_PX * ((bottom - end + edgePx) / edgePx).coerceAtMost(1f)
+                    top + size > end - edgePx -> MAX_SPEED_PX * ((top + size - end + edgePx) / edgePx).coerceAtMost(1f)
                     else -> 0f
                 }
             }
-            if (speed != 0f) {
-                val moved = listState.scrollBy(speed)
-                // The content moved under the finger; the row must not.
-                offset += moved
-                swapIfNeeded()
-            }
+            // The row keeps its place on screen (under the finger) while the content moves.
+            if (speed != 0f && listState.scrollBy(speed) != 0f) moveIfNeeded()
             withFrameNanos { }
         }
     }
