@@ -42,7 +42,7 @@ data class ChartProbe(val strip: Int, val symbol: String, val range: ChartRange,
     fun encode(): String = "$strip;${range.name};$atMillis;$symbol"
 
     companion object {
-        const val STRIPS = 24
+        const val STRIPS = 16
         const val LIFETIME_MS = 5 * 60_000L
 
         fun decode(value: String?): ChartProbe? {

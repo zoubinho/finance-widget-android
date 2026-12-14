@@ -39,8 +39,6 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
-import androidx.glance.semantics.contentDescription
-import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -401,7 +399,10 @@ private fun ChartImage(
 
 /**
  * [ChartProbe.STRIPS] invisible zones side by side over the chart: a widget learns only which view
- * was tapped, not where. Grouped by 4 because Glance allows at most 10 children per Row.
+ * was tapped, not where. Grouped by 4 because Glance allows at most 10 children per Row. Every
+ * view here is repeated in each responsive layout of the one update sent to the launcher, which
+ * Android drops above ~500 KB: hence 16 zones (a fingertip is wider than that anyway) and no
+ * per-zone labels (the chart's own description carries the value).
  */
 @Composable
 private fun ChartTapZones() {
@@ -415,7 +416,6 @@ private fun ChartTapZones() {
                         GlanceModifier
                             .defaultWeight()
                             .fillMaxHeight()
-                            .semantics { contentDescription = "Chart point ${strip + 1} of ${ChartProbe.STRIPS}" }
                             .clickable(actionRunCallback<ProbeChartAction>(actionParametersOf(WidgetParams.Strip to strip))),
                     ) {}
                 }

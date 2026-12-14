@@ -99,6 +99,21 @@ wait_list() { # wait_list SYMBOL yes|no: wait for the stored watchlist to (not) 
 }
 search_for() { tap search_field --id || return 1; $ADB shell input text "$1"; sleep "$WAIT"; }
 clear_search() { tap "Clear search"; } # also puts the keyboard away
+payload() { # payload LABEL: size of the update the widget sends to the launcher (debug receiver)
+    # No logcat -c: the error check at the end reads the whole log. Wait for one more line instead.
+    local before line=""
+    before=$($ADB logcat -d -s WidgetPayload:I 2>/dev/null | grep -c "symbols=")
+    $ADB shell am broadcast -n "$PKG/.debug.PayloadReceiver" >/dev/null 2>&1
+    for _ in $(seq 1 20); do
+        if [ "$($ADB logcat -d -s WidgetPayload:I 2>/dev/null | grep -c "symbols=")" -gt "$before" ]; then
+            line=$($ADB logcat -d -s WidgetPayload:I 2>/dev/null | grep "symbols=" | tail -1)
+            break
+        fi
+        sleep 1
+    done
+    echo "      payload ($1): ${line#*WidgetPayload: }" >&2
+    sed -n 's/.*symbols=\([0-9]*\) total=\([0-9]*\) bytes.*/\1 \2/p' <<< "$line"
+}
 emu() { # emulator console command; succeeds only if the console answers OK
     $ADB emu "$@" 2>&1 | tr -d '\r' | grep -qx OK
 }
@@ -182,6 +197,7 @@ tap "1D" || bad "1D chip not tappable"
 wait_for "^GSPC 1D chart" || bad "1D chart not shown after tapping 1D"
 shot 03-home
 echo "      widget size: $(widget_dp 03-home)"
+read -r p_n1 p_b1 <<< "$(payload "after placing")"
 highlights 03-home "^GSPC" "1D"
 
 echo "== tap a list row: focus changes in place"
@@ -343,6 +359,19 @@ sleep "$WAIT" # search results replace the typed row when Yahoo returns the same
 if has "Add 7974.T as typed"; then tap "Add 7974.T as typed"; else tap "Add 7974.T"; fi
 wait_list 7974.T yes && ok "typed 7974.T added" || bad "typed 7974.T not added"
 clear_search
+sleep "$WAIT" # let the quotes of the new symbols land, so their rows are full size
+read -r p_n2 p_b2 <<< "$(payload "two symbols added")"
+# Android drops a widget update above ~500 KB (one-way binder limit) and the launcher then ignores
+# the widget. The app allows 30 symbols, so project the measured size per symbol out to 30.
+if [ -n "${p_b1:-}" ] && [ -n "${p_b2:-}" ] && [ "${p_n2:-0}" -gt "${p_n1:-0}" ]; then
+    per=$(( (p_b2 - p_b1) / (p_n2 - p_n1) ))
+    at30=$(( p_b2 + (30 - p_n2) * per ))
+    echo "      update size: ${p_b1} B at ${p_n1} symbols, ${p_b2} B at ${p_n2}; ${per} B per symbol; ~$((at30 / 1024)) KB at 30"
+    [ "$p_b2" -lt $((300 * 1024)) ] && ok "widget update $((p_b2 / 1024)) KB with $p_n2 symbols (limit ~500 KB)" || bad "widget update too large: $((p_b2 / 1024)) KB with $p_n2 symbols"
+    [ "$at30" -lt $((420 * 1024)) ] && ok "projected update at 30 symbols ~$((at30 / 1024)) KB, under 420 KB" || bad "projected update at 30 symbols ~$((at30 / 1024)) KB: too close to the ~500 KB limit"
+else
+    bad "could not measure the widget update size (${p_n1:-?}/${p_b1:-?}, ${p_n2:-?}/${p_b2:-?})"
+fi
 
 # Drag NVDA's handle onto MC.PA (4 rows up): NVDA takes MC.PA's place.
 handle_y() { local xy; xy=$(find_xy "Reorder $1") || return 1; echo "${xy#* }"; }
@@ -424,6 +453,9 @@ $ADB shell input keyevent KEYCODE_HOME; sleep "$WAIT"
 # also mention the package name, e.g. during install, so a plain package grep is too noisy.)
 {
     timeout 60 $ADB logcat -d '*:E' 2>/dev/null | grep -E " E (GlanceAppWidget|AppWidgetHostView|RemoteViews)[^:]*:"
+    # Logged by the system, not the app: an update too large to deliver, after which the
+    # launcher stops listening to the widget (seen as a frozen list).
+    timeout 60 $ADB logcat -d '*:E' 2>/dev/null | grep -E "AppWidgetServiceImpl: .*(TransactionTooLarge|Widget host dead)|exceeds maximum bitmap"
     timeout 60 $ADB logcat -d -b crash 2>/dev/null | grep -A3 "Process: $PKG"
 } > "$OUT/logcat-errors.txt"
 if [ -s "$OUT/logcat-errors.txt" ]; then
