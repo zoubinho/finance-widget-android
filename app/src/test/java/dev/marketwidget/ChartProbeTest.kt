@@ -33,10 +33,10 @@ class ChartProbeTest {
 
     @Test
     fun `probe state survives the round trip and rejects junk`() {
-        val p = ChartProbe(23, "^GSPC", ChartRange.D5, 42)
+        val p = ChartProbe(ChartProbe.STRIPS - 1, "^GSPC", ChartRange.D5, 42)
         assertEquals(p, ChartProbe.decode(p.encode()))
         assertEquals(ChartProbe(0, "USDSGD=X", ChartRange.D1, 7), ChartProbe.decode("0;D1;7;USDSGD=X"))
-        for (junk in listOf(null, "", "x", "24;D1;7;AAPL", "-1;D1;7;AAPL", "3;D2;7;AAPL", "3;D1;x;AAPL", "3;D1;7;")) {
+        for (junk in listOf(null, "", "x", "16;D1;7;AAPL", "-1;D1;7;AAPL", "3;D2;7;AAPL", "3;D1;x;AAPL", "3;D1;7;")) {
             assertNull(junk, ChartProbe.decode(junk))
         }
     }
