@@ -70,6 +70,20 @@ responses, fetched by the app itself.
 The emulator image runs the Pixel Launcher, but its grid, density and touch handling are not your
 phone's, so it does not replace the device check below.
 
+## Phase 4.2: names first, tap the chart for a point
+
+- [ ] Rows and the focus header show the name in bold, the ticker smaller under it (the header adds
+      the currency: "D05.SI · SGD"). Until the first quote arrives, the ticker stands in for the name.
+- [ ] Tap anywhere on the chart (unfolded or cover-screen 4x4): a dotted line marks the nearest data
+      point, with its price, its time (1D "14:35", 5D "Tue 14:35", 1M "Tue 10 Dec", 1Y "10 Dec 2025")
+      and the change from it to the latest point ("+2.10%": up 2.1% since then).
+- [ ] Tap another spot: the mark moves. Tap the same spot: it goes. Changing symbol or range clears
+      it; it also clears itself at the next redraw after 5 minutes.
+
+A widget is told only which view was tapped, never where, and cannot follow a drag. So the chart is
+covered by 24 invisible tap zones side by side: each picks the data point nearest its centre. On a
+1Y chart that is one point per ~10 trading days; on 1D, one per ~20 minutes.
+
 ## Phase 4.1: ranges other than 1D (fix)
 
 Reported on the Fold: 1D showed a chart, 5D / 1M / 1Y showed "No chart data". 1D is filled by the

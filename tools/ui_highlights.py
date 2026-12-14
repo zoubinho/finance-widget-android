@@ -1,7 +1,7 @@
 """Report which widget list rows and range chips are drawn highlighted.
 
 Usage: ui_highlights.py SCREENSHOT.png UI_DUMP.xml
-Prints, e.g.  "rows: MC.PA",  "chips: 1Y",  "background: 32 36 48 luma=35"  and  "widget: 1024x997".
+Prints, e.g.  "rows: LVMH|MC.PA|388.00|+0.34%",  "chips: 1Y",  "background: 32 36 48 luma=35"  and  "widget: 1024x997".
 
 Highlight state is not in the accessibility tree, so this samples the screenshot just inside the
 left edge of each clickable row or chip and reports the ones whose colour differs from the widget's
@@ -20,11 +20,10 @@ def bounds(node):
     return tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
 
 
-def first_text(node):
-    for n in node.iter("node"):
-        if n.get("class", "").endswith("TextView") and n.get("text"):
-            return n.get("text")
-    return None
+def label_of(node):
+    """All texts of a clickable, joined by "|": a row reads "DBS|D05.SI|62.41|+0.47%", a chip "1D"."""
+    texts = [n.get("text") for n in node.iter("node") if n.get("class", "").endswith("TextView") and n.get("text")]
+    return "|".join(texts) if texts else None
 
 
 def sample(img, box):
@@ -57,7 +56,7 @@ def main() -> int:
     for node in root.iter("node"):
         if node.get("package") != WIDGET_PACKAGE or node.get("clickable") != "true":
             continue
-        label = first_text(node)
+        label = label_of(node)
         if label is None:
             continue
         box = bounds(node)
@@ -66,8 +65,8 @@ def main() -> int:
             boxes[label] = (box, area)
     rows = [(label, b) for label, (b, _) in boxes.items() if label not in CHIP_LABELS]
     chips = [(label, b) for label, (b, _) in boxes.items() if label in CHIP_LABELS]
-    print("rows: " + " ".join(highlighted(img, rows, background)))
-    print("chips: " + " ".join(highlighted(img, chips, background)))
+    print("rows: " + "; ".join(highlighted(img, rows, background)))
+    print("chips: " + "; ".join(highlighted(img, chips, background)))
     r, g, b = background
     print(f"background: {r} {g} {b} luma={round(0.299 * r + 0.587 * g + 0.114 * b)}")
     print(f"widget: {x2 - x1}x{y2 - y1}")

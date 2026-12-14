@@ -42,6 +42,7 @@ class MarketWidget : GlanceAppWidget() {
                 source = snapshot,
                 storedFocus = prefs[WidgetKeys.FocusedSymbol],
                 range = prefs.rangeOr(settings.defaultRange),
+                storedProbe = ChartProbe.decode(prefs[WidgetKeys.Probe]),
             )
             // Ask for a chart this widget shows but has no data for. KEEP de-duplicates the job
             // across sizes and recompositions; a recorded failure holds it back for 5 minutes.

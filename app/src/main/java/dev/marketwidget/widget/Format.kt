@@ -1,5 +1,6 @@
 package dev.marketwidget.widget
 
+import dev.marketwidget.model.ChartRange
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -68,6 +69,22 @@ object Format {
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
 
     /** "HH:mm" in device local time. */
+    /** Time of a tapped chart point, in phone time: "14:35" (1D), "Tue 14:35" (5D), "Tue 10 Dec" (1M), "10 Dec 2025" (1Y). */
+    fun probeTime(
+        epochSec: Long,
+        range: ChartRange,
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+    ): String {
+        val pattern = when (range) {
+            ChartRange.D1 -> "HH:mm"
+            ChartRange.D5 -> "EEE HH:mm"
+            ChartRange.M1 -> "EEE d MMM"
+            ChartRange.Y1 -> "d MMM yyyy"
+        }
+        return DateTimeFormatter.ofPattern(pattern, locale).format(Instant.ofEpochSecond(epochSec).atZone(zone))
+    }
+
     fun time(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         clock.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
 

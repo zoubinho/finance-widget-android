@@ -24,6 +24,8 @@ data class WidgetModel(
     /** Why [series] / [sparkline] is missing, when its last fetch failed. */
     val seriesFailure: FetchFailure? = null,
     val sparklineFailure: FetchFailure? = null,
+    /** The chart point tapped on this widget, if it is for this symbol and range and still fresh. */
+    val probe: ChartProbe? = null,
 ) {
     /**
      * Whether this widget should ask for its focused chart: it shows a series it has no data for,
@@ -47,6 +49,7 @@ data class WidgetModel(
             storedFocus: String?,
             range: ChartRange,
             nowMillis: Long = System.currentTimeMillis(),
+            storedProbe: ChartProbe? = null,
         ): WidgetModel {
             val watchlist = source.watchlist()
             val focus = resolveFocus(watchlist, storedFocus)
@@ -61,6 +64,7 @@ data class WidgetModel(
                 stale = focus != null && MarketHours.isStale(focus, focused, nowMillis),
                 seriesFailure = focus?.let { source.failure(it, range) },
                 sparklineFailure = focus?.let { source.failure(it, ChartRange.D1) },
+                probe = storedProbe?.takeIf { it.isFor(focus, range, nowMillis) },
             )
         }
 

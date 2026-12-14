@@ -39,6 +39,8 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -125,7 +127,7 @@ private fun SmallLayout(model: WidgetModel, size: DpSize) {
 
     Column(rootModifier(pad).clickable(actionRunCallback<CycleSymbolAction>())) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(sym, style = style(c.onSurface, 13.sp, bold = true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
+            Text(q?.shortName ?: sym, style = style(c.onSurface, 13.sp, bold = true), maxLines = 1, modifier = GlanceModifier.defaultWeight())
             Text(Format.percent(q?.changePercent), style = style(changeColor(q?.change, model.stale), 12.sp, bold = true), maxLines = 1)
         }
         Text(Format.price(sym, q?.price), style = style(priceColor(model.stale), 20.sp, bold = true), maxLines = 1)
@@ -157,7 +159,10 @@ private fun TallLayout(model: WidgetModel, size: DpSize) {
         FocusHeader(model)
         PriceLine(model, large = contentWidth >= 240.dp)
         Box(GlanceModifier.fillMaxWidth().padding(top = Gap)) {
-            ChartImage(model.series, model.focused, model.range, model.seriesFailure, model.stale, contentWidth, chartHeight, GlanceModifier.fillMaxWidth().height(chartHeight))
+            ChartImage(
+                model.series, model.focused, model.range, model.seriesFailure, model.stale, contentWidth, chartHeight,
+                GlanceModifier.fillMaxWidth().height(chartHeight), probe = model.probe, tappable = true,
+            )
         }
         RangeChips(model.range, GlanceModifier.padding(top = Gap))
         if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
@@ -182,7 +187,10 @@ private fun WideLayout(model: WidgetModel, size: DpSize) {
             PriceLine(model, large = true)
             Spacer(GlanceModifier.height(Gap))
             // Takes whatever height is left, so a widget taller than its bucket still fills.
-            ChartImage(model.series, model.focused, model.range, model.seriesFailure, model.stale, focusWidth, chartHeight, GlanceModifier.fillMaxWidth().defaultWeight())
+            ChartImage(
+                model.series, model.focused, model.range, model.seriesFailure, model.stale, focusWidth, chartHeight,
+                GlanceModifier.fillMaxWidth().defaultWeight(), probe = model.probe, tappable = true,
+            )
             RangeChips(model.range, GlanceModifier.padding(top = Gap))
             if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
         }
@@ -211,12 +219,16 @@ private fun EmptyState() {
 private fun FocusHeader(model: WidgetModel) {
     val c = GlanceTheme.colors
     val q = model.focused
-    val subtitle = listOfNotNull(q?.shortName, q?.currency).joinToString(" · ").ifEmpty { Format.MISSING }
+    // Name first, in bold; the ticker and currency under it. Before the first quote: the ticker.
+    val name = q?.shortName
+    val title = name ?: model.focusedSymbol ?: Format.MISSING
+    val subtitle = listOfNotNull(model.focusedSymbol.takeIf { name != null }, q?.currency)
+        .joinToString(" · ").ifEmpty { Format.MISSING }
     val asOf = model.asOfMillis?.let { "as of " + Format.asOf(it) }.orEmpty()
 
     Row(GlanceModifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {
         Column(GlanceModifier.defaultWeight()) {
-            Text(model.focusedSymbol ?: Format.MISSING, style = style(c.onSurface, 16.sp, bold = true), maxLines = 1)
+            Text(title, style = style(c.onSurface, 16.sp, bold = true), maxLines = 1)
             Text(subtitle, style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
         }
         Text(asOf, style = style(if (model.stale) c.outline else c.onSurfaceVariant, 10.sp), maxLines = 1)
@@ -316,6 +328,9 @@ private fun ChartImage(
     width: Dp,
     height: Dp,
     modifier: GlanceModifier,
+    probe: ChartProbe? = null,
+    /** Cover the chart with tap zones that mark a data point (focus panel only, not the 2x2). */
+    tappable: Boolean = false,
 ) {
     if (series == null || series.points.size < 2) {
         val c = GlanceTheme.colors
@@ -343,10 +358,23 @@ private fun ChartImage(
     }
     // The off-range "prev" label needs room; the 2x2 sparkline goes without it.
     val baselineLabel = series.baseline?.takeIf { height >= 64.dp }?.let { "prev " + Format.price(series.symbol, it) }
-    val bitmap = remember(series, widthPx, heightPx, lineColor, palette) {
+    val times = series.points.map { it.epochSec }
+    val values = series.points.map { it.close }
+    val mark = probe?.let { p ->
+        val i = ChartGeometry.nearestIndex(ChartGeometry.xFractions(times, series.sessionStartSec, series.sessionEndSec), p.x)
+        val change = ChartProbe.changeToLatest(values[i], values.last())
+        ProbeMark(
+            index = i,
+            value = Format.price(series.symbol, values[i]),
+            change = Format.percent(change),
+            up = (change ?: 0.0) >= 0,
+            time = Format.probeTime(times[i], series.range),
+        )
+    }
+    val bitmap = remember(series, widthPx, heightPx, lineColor, palette, mark) {
         ChartRenderer.render(
-            times = series.points.map { it.epochSec },
-            values = series.points.map { it.close },
+            times = times,
+            values = values,
             baseline = series.baseline,
             sessionStart = series.sessionStartSec,
             sessionEnd = series.sessionEndSec,
@@ -356,14 +384,44 @@ private fun ChartImage(
             lineColor = lineColor,
             palette = palette,
             baselineLabel = baselineLabel,
+            probe = mark,
         )
     }
-    Image(
-        provider = ImageProvider(bitmap),
-        contentDescription = "${series.symbol} ${series.range.label} chart",
-        modifier = modifier,
-        contentScale = ContentScale.FillBounds,
-    )
+    val description = "${series.symbol} ${series.range.label} chart" +
+        mark?.let { ", ${it.value} at ${it.time}, ${it.change} to latest" }.orEmpty()
+    if (!tappable) {
+        Image(ImageProvider(bitmap), description, modifier, contentScale = ContentScale.FillBounds)
+        return
+    }
+    Box(modifier) {
+        Image(ImageProvider(bitmap), description, GlanceModifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        ChartTapZones()
+    }
+}
+
+/**
+ * [ChartProbe.STRIPS] invisible zones side by side over the chart: a widget learns only which view
+ * was tapped, not where. Grouped by 4 because Glance allows at most 10 children per Row.
+ */
+@Composable
+private fun ChartTapZones() {
+    val perGroup = 4
+    Row(GlanceModifier.fillMaxSize()) {
+        repeat(ChartProbe.STRIPS / perGroup) { g ->
+            Row(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                repeat(perGroup) { k ->
+                    val strip = g * perGroup + k
+                    Box(
+                        GlanceModifier
+                            .defaultWeight()
+                            .fillMaxHeight()
+                            .semantics { contentDescription = "Chart point ${strip + 1} of ${ChartProbe.STRIPS}" }
+                            .clickable(actionRunCallback<ProbeChartAction>(actionParametersOf(WidgetParams.Strip to strip))),
+                    ) {}
+                }
+            }
+        }
+    }
 }
 
 // ---- list ----
@@ -392,9 +450,11 @@ private fun WatchRowView(row: WatchRow, focused: Boolean) {
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // Name first, in bold; the ticker under it. Before the first quote: the ticker, then "—".
+            val name = q?.shortName
             Column(GlanceModifier.defaultWeight()) {
-                Text(row.symbol, style = style(primaryText, 13.sp, bold = true), maxLines = 1)
-                Text(q?.shortName ?: Format.MISSING, style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
+                Text(name ?: row.symbol, style = style(primaryText, 13.sp, bold = true), maxLines = 1)
+                Text(if (name != null) row.symbol else Format.MISSING, style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
             }
             Spacer(GlanceModifier.width(6.dp))
             Column(horizontalAlignment = Alignment.End) {

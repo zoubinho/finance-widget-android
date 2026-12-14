@@ -24,15 +24,25 @@ data class ChartPalette(
     val label: Int,
     /** Alpha (0–255) at the top of the fill gradient under the line. */
     val fillAlpha: Int,
+    /** Tapped-point marker: dotted line, and a label in inverse colours so it reads over the chart. */
+    val marker: Int,
+    val tipBackground: Int,
+    val tipText: Int,
+    val tipUp: Int,
+    val tipDown: Int,
 ) {
     companion object {
         val Light = ChartPalette(
             up = 0xFF188038.toInt(), down = 0xFFD93025.toInt(), stale = 0xFFAEB2B8.toInt(),
             baseline = 0x99606368.toInt(), label = 0xFF5F6368.toInt(), fillAlpha = 0x40,
+            marker = 0xCC5F6368.toInt(), tipBackground = 0xF2303134.toInt(), tipText = 0xFFF1F3F4.toInt(),
+            tipUp = 0xFF81C995.toInt(), tipDown = 0xFFF28B82.toInt(),
         )
         val Dark = ChartPalette(
             up = 0xFF81C995.toInt(), down = 0xFFF28B82.toInt(), stale = 0xFF6F7378.toInt(),
             baseline = 0x99A8ACB2.toInt(), label = 0xFFBDC1C6.toInt(), fillAlpha = 0x4C,
+            marker = 0xCCBDC1C6.toInt(), tipBackground = 0xF2E8EAED.toInt(), tipText = 0xFF202124.toInt(),
+            tipUp = 0xFF188038.toInt(), tipDown = 0xFFD93025.toInt(),
         )
 
         /**
@@ -42,6 +52,8 @@ data class ChartPalette(
         val Neutral = ChartPalette(
             up = 0xFF34A853.toInt(), down = 0xFFEA4335.toInt(), stale = 0xFF9AA0A6.toInt(),
             baseline = 0x99888888.toInt(), label = 0xFF8E9196.toInt(), fillAlpha = 0x48,
+            marker = 0xCC8E9196.toInt(), tipBackground = 0xF2303134.toInt(), tipText = 0xFFF1F3F4.toInt(),
+            tipUp = 0xFF81C995.toInt(), tipDown = 0xFFF28B82.toInt(),
         )
     }
 }
@@ -102,7 +114,20 @@ object ChartGeometry {
         val last = (times.size - 1).coerceAtLeast(1)
         return times.indices.map { it.toDouble() / last }
     }
+
+    /**
+     * Index of the point drawn nearest to [x] (0..1 across the chart). Past the end of a 1D line
+     * that stops part-way through the session, that is the last point.
+     */
+    fun nearestIndex(xs: List<Double>, x: Double): Int {
+        var best = 0
+        for (i in 1 until xs.size) if (abs(xs[i] - x) < abs(xs[best] - x)) best = i
+        return best
+    }
 }
+
+/** What to draw for a tapped point: which point, and its label (already formatted). */
+data class ProbeMark(val index: Int, val value: String, val change: String, val up: Boolean, val time: String)
 
 /**
  * Draws a price line into a Bitmap, since Glance has no canvas. Bitmaps are sized to the layout's
@@ -125,6 +150,7 @@ object ChartRenderer {
         palette: ChartPalette,
         /** Shown at the edge when the baseline is outside the drawn range, e.g. "prev 64.84". */
         baselineLabel: String?,
+        probe: ProbeMark? = null,
     ): Bitmap {
         var w = widthPx.coerceAtLeast(1)
         var h = heightPx.coerceAtLeast(1)
@@ -215,7 +241,56 @@ object ChartRenderer {
         })
         // Latest price.
         canvas.drawCircle(x(last), y(values[last]), dot, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lineColor })
+        if (probe != null && probe.index in values.indices) {
+            drawProbe(canvas, probe, x(probe.index), y(values[probe.index]), w, h, scale, dot, lineColor, palette)
+        }
         return bitmap
+    }
+
+    /** Dotted vertical line through the tapped point, a dot on it, and its value in a label. */
+    private fun drawProbe(
+        canvas: Canvas, probe: ProbeMark, px: Float, py: Float, w: Int, h: Int,
+        scale: Float, dot: Float, lineColor: Int, palette: ChartPalette,
+    ) {
+        canvas.drawLine(px, 0f, px, h.toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = palette.marker
+            strokeWidth = max(1f, 1.25f * scale)
+            pathEffect = DashPathEffect(floatArrayOf(2.5f * scale, 2.5f * scale), 0f)
+        })
+        canvas.drawCircle(px, py, dot * 1.3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.tipBackground })
+        canvas.drawCircle(px, py, dot, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lineColor })
+
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.tipText
+            textSize = 11f * scale
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val changePaint = Paint(valuePaint).apply { color = if (probe.up) palette.tipUp else palette.tipDown }
+        val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = withAlpha(palette.tipText, 0xCC)
+            textSize = 9.5f * scale
+        }
+        val gap = 6 * scale
+        val padH = 6 * scale
+        val padV = 3.5f * scale
+        val line1 = valuePaint.measureText(probe.value) + gap + changePaint.measureText(probe.change)
+        val boxW = max(line1, timePaint.measureText(probe.time)) + 2 * padH
+        val v = valuePaint.fontMetrics
+        val t = timePaint.fontMetrics
+        val boxH = padV + (v.descent - v.ascent) + 1.5f * scale + (t.descent - t.ascent) + padV
+        val margin = 2 * scale
+        // At the top, unless the point sits under it: then at the bottom.
+        val top = if (py < boxH + margin * 3) h - boxH - margin else margin
+        val left = (px - boxW / 2).coerceIn(margin, max(margin, w - boxW - margin))
+        canvas.drawRoundRect(
+            left, top, left + boxW, top + boxH, 6 * scale, 6 * scale,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.tipBackground },
+        )
+        val base1 = top + padV - v.ascent
+        canvas.drawText(probe.value, left + padH, base1, valuePaint)
+        canvas.drawText(probe.change, left + padH + valuePaint.measureText(probe.value) + gap, base1, changePaint)
+        canvas.drawText(probe.time, left + padH, base1 + v.descent + 1.5f * scale - t.ascent, timePaint)
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha shl 24)

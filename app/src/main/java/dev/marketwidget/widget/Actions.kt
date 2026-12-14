@@ -25,6 +25,7 @@ class SelectSymbolAction : ActionCallback {
         var range = default
         updateAppWidgetState(context, glanceId) {
             it[WidgetKeys.FocusedSymbol] = symbol
+            it.remove(WidgetKeys.Probe)
             range = it.rangeOr(default)
         }
         MarketWidget().update(context, glanceId)
@@ -40,6 +41,7 @@ class SetRangeAction : ActionCallback {
         var symbol: String? = null
         updateAppWidgetState(context, glanceId) {
             it[WidgetKeys.Range] = range.name
+            it.remove(WidgetKeys.Probe)
             symbol = resolveFocus(watchlist, it[WidgetKeys.FocusedSymbol])
         }
         MarketWidget().update(context, glanceId)
@@ -59,9 +61,28 @@ class CycleSymbolAction : ActionCallback {
             val current = resolveFocus(watchlist, prefs[WidgetKeys.FocusedSymbol])
             next = nextSymbol(watchlist, current)
             next?.let { prefs[WidgetKeys.FocusedSymbol] = it }
+            prefs.remove(WidgetKeys.Probe)
             range = prefs.rangeOr(default)
         }
         MarketWidget().update(context, glanceId)
         next?.let { RefreshScheduler.refreshFocus(context, it, range) }
+    }
+}
+
+/** Chart tapped: mark the data point under that tap zone, or clear the mark on a second tap. No network. */
+class ProbeChartAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val strip = parameters[WidgetParams.Strip] ?: return
+        val repo = MarketRepository.get(context)
+        val watchlist = repo.watchlist()
+        val default = repo.settings().defaultRange
+        updateAppWidgetState(context, glanceId) { prefs ->
+            val symbol = resolveFocus(watchlist, prefs[WidgetKeys.FocusedSymbol]) ?: return@updateAppWidgetState
+            val probe = ChartProbe.afterTap(
+                ChartProbe.decode(prefs[WidgetKeys.Probe]), strip, symbol, prefs.rangeOr(default), System.currentTimeMillis(),
+            )
+            if (probe == null) prefs.remove(WidgetKeys.Probe) else prefs[WidgetKeys.Probe] = probe.encode()
+        }
+        MarketWidget().update(context, glanceId)
     }
 }

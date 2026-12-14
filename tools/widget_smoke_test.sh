@@ -42,7 +42,8 @@ highlights() { # highlights SHOT EXPECTED_ROW EXPECTED_CHIP: exactly one row and
     local got rows chips
     got=$(python3 -I "$HERE/ui_highlights.py" "$OUT/$1.png" "$OUT/$1.xml" 2>&1) || { bad "highlight check failed: $got"; return; }
     rows=$(sed -n 's/^rows: *//p' <<< "$got"); chips=$(sed -n 's/^chips: *//p' <<< "$got")
-    [ "$rows" = "$2" ] && ok "only $2 row highlighted" || bad "highlighted rows: '$rows' (want '$2')"
+    # A row's label is all its texts ("DBS|D05.SI|62.41|+0.47%"); rows are separated by "; ".
+    if [[ "$rows" != *"; "* && "|$rows|" == *"|$2|"* ]]; then ok "only $2 row highlighted"; else bad "highlighted rows: '$rows' (want only $2)"; fi
     [ "$chips" = "$3" ] && ok "only $3 chip highlighted" || bad "highlighted chips: '$chips' (want '$3')"
 }
 unlock_home() { # folding shows the lock screen, as on a real Fold
@@ -189,8 +190,14 @@ echo "      foreground: $launcher_before"
 tap "$TARGET" || bad "row $TARGET not tappable"
 # The chart appears only once the focus worker has fetched it, so this also checks live data.
 if wait_for "$TARGET 1D chart"; then ok "chart shows $TARGET 1D"; else bad "chart did not switch to $TARGET"; fi
-n=$(texts | grep -cxF "$TARGET")
+# The ticker is on the row and under the name in the focus header ("D05.SI · SGD").
+n=$(texts | grep -cF "$TARGET")
 [ "$n" -ge 2 ] && ok "focus header switched to $TARGET" || bad "focus header did not switch ($TARGET shown $n times)"
+header=$(texts | grep -m1 -F "$TARGET · ")
+if [ -n "$header" ]; then ok "header: name in bold, then '$header'"; else bad "header has no '$TARGET · …' line under the name"; fi
+# In each row the name comes first, then the ticker: the text just before "D05.SI" is its name.
+name=$(texts | grep -B1 -xF "$TARGET" | head -1)
+if [ -n "$name" ] && [ "$name" != "$TARGET" ]; then ok "row shows the name ('$name') above $TARGET"; else bad "row name missing above $TARGET"; fi
 [ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on row tap" || bad "an activity opened: $(resumed)"
 shot 04-focus-row
 highlights 04-focus-row "$TARGET" "1D"
@@ -214,6 +221,35 @@ if wait_for "$TARGET 1M chart"; then ok "chart switched to 1M with data"; else b
 shot 05-range-1m
 tap "1Y" || bad "1Y chip not tappable"
 if wait_for "$TARGET 1Y chart"; then ok "back on 1Y"; else bad "1Y chart missing on the way back"; fi
+
+echo "== tap the chart: dotted line and the value at that point"
+# A widget gets no touch position: the chart is covered by tap zones. Tap left of centre.
+read -r left_x cy <<< "$(dump | python3 -I -c '
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.fromstring(sys.stdin.read()).iter("node"):
+    if n.get("content-desc") == sys.argv[1]:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+        print(x1 + (x2 - x1) * 3 // 10, (y1 + y2) // 2)
+        break
+' "$TARGET 1Y chart")"
+[ -n "$left_x" ] || bad "chart not found"
+$ADB shell input tap "$left_x" "$cy"; sleep "$WAIT"
+if wait_for "to latest" --contains; then
+    desc=$(dump | python3 -I -c 'import re, sys; m = re.search(r"content-desc=\"([^\"]*to latest)\"", sys.stdin.read()); print(m.group(1) if m else "")')
+    echo "      $desc"
+    if [[ "$desc" =~ ^$TARGET\ 1Y\ chart,\ [0-9][0-9.,]*\ at\ [0-9]{1,2}\ [A-Za-z]{3}\ [0-9]{4},\ (\+|−)?[0-9.,]+%\ to\ latest$ ]]; then
+        ok "tapped point: value, date and % to latest"
+    else
+        bad "tapped point label malformed: '$desc'"
+    fi
+else
+    bad "tapping the chart showed no point"
+fi
+[ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on chart tap" || bad "an activity opened: $(resumed)"
+shot 05-chart-point
+# Same zone again: the mark goes away.
+$ADB shell input tap "$left_x" "$cy"; sleep "$WAIT"
+if wait_for "$TARGET 1Y chart"; then ok "second tap on the same spot hides it"; else bad "mark still shown after a second tap"; fi
 
 echo "== offline: the chart area says why, then recovers"
 net() { # net enable|disable: Wi-Fi and mobile data
