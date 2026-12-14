@@ -1,0 +1,143 @@
+== device
+      Android 17 (SDK 37), sdk_gphone64_x86_64
+      Physical size: 2208x1840 
+PASS  install
+PASS  response recording on
+== live data: check every Yahoo endpoint from the app
+      screenshot 01-app.png
+PASS  endpoint check finished
+      chart 1D AAPL: OK · 79 points · price 338.65 · prev 341.43
+      chart 1Y AAPL: OK · 251 points
+      spark ^GSPC,D05.SI,BTC-USD: OK · 3/3 quotes
+      search "dbs": OK · 7 matches · first D05.SI
+      chart unknown symbol: OK · reported as not found (NOTAREALSYMBOLX: No data found, symbol may be delisted)
+      Endpoint check finished
+PASS  live chart 1D AAPL
+PASS  live chart 1Y AAPL
+PASS  live search "dbs"
+PASS  live chart unknown symbol
+INFO  spark endpoint works
+      screenshot 01-endpoints.png
+== default chart range: a new widget follows it
+== pin the widget from the app
+      screenshot 02-pin-dialog.png
+PASS  pin dialog accepted
+PASS  widget rendered (list visible)
+PASS  live prices in the widget (9 shown)
+PASS  'as of' time shown
+PASS  no Glance error layout
+PASS  new widget opens on the default range (5D) with data
+      screenshot 03-default-5d.png
+PASS  only ^GSPC row highlighted
+PASS  only 5D chip highlighted
+PASS  placed widget follows a new default range (1M) with data
+      screenshot 03-default-1m.png
+      screenshot 03-home.png
+      widget size: 390x379 dp (1024x997 px, 420 dpi)
+      payload (after placing): symbols=10 rows=10 total=234752 bytes (229 KB) rowCap=15 sizes=4 per size: 373x432(tall 340x400)=59K 324x483(tall 260x340)=57K 723x277(wide 360x220)=57K 390x384(wide 380x340)=59K
+PASS  only ^GSPC row highlighted
+PASS  only 1D chip highlighted
+== tap a list row: focus changes in place
+      foreground: topResumedActivity=ActivityRecord{242517919 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity t7}
+PASS  chart shows D05.SI 1D
+PASS  focus header switched to D05.SI
+PASS  header: name in bold, then 'D05.SI · SGD'
+PASS  row shows the name ('DBS') above D05.SI
+PASS  no activity opened on row tap
+      screenshot 04-focus-row.png
+PASS  only D05.SI row highlighted
+PASS  only 1D chip highlighted
+== range chip: chart changes in place
+PASS  chart switched to 1Y
+PASS  no activity opened on chip tap
+      screenshot 05-range-1y.png
+PASS  only D05.SI row highlighted
+PASS  only 1Y chip highlighted
+== the other ranges, with the app process stopped first (as on a phone left idle)
+      app process still running
+PASS  chart switched to 5D with data
+      screenshot 05-range-5d.png
+PASS  only D05.SI row highlighted
+PASS  only 5D chip highlighted
+PASS  chart switched to 1M with data
+      screenshot 05-range-1m.png
+PASS  back on 1Y
+== tap the chart: dotted line and the value at that point
+      D05.SI 1Y chart, 57.15 at 27 Mar 2026, +9.20% to latest
+PASS  tapped point: value, date and % to latest
+PASS  no activity opened on chart tap
+      screenshot 05-chart-point.png
+PASS  second tap on the same spot hides it
+== offline: the chart area says why, then recovers
+PASS  offline: chart area says it did not load
+PASS  offline: reason shown (No connection)
+      screenshot 05-offline.png
+PASS  back online: chart loads without another tap
+== fold / unfold
+      folded: Physical size: 1080x2092 
+PASS  widget present on cover screen
+PASS  focus kept when folded
+      screenshot 06-folded.png
+      widget size: 373x419 dp (980x1100 px, 420 dpi)
+PASS  widget back with D05.SI 1Y after unfold
+      screenshot 07-unfolded.png
+PASS  only D05.SI row highlighted
+PASS  only 1Y chip highlighted
+== widget theme
+      screenshot 08-dark-1d.png
+PASS  Dark theme: dark widget (background luma 48)
+PASS  only D05.SI row highlighted
+PASS  only 1D chip highlighted
+      screenshot 09-system-night.png
+PASS  Follow system + phone dark: dark widget (luma 48)
+      screenshot 10-system-day.png
+PASS  Follow system + phone light: light widget (luma 241)
+== app screen: search, add, typed symbols, reorder, remove, default range
+      payload (before adding symbols): symbols=10 rows=10 total=293728 bytes (286 KB) rowCap=11 sizes=5 per size: 373x419(tall 340x400)=59K 373x414(tall 340x400)=59K 324x459(tall 260x340)=57K 684x274(wide 360x220)=57K 390x381(wide 380x340)=59K
+      screenshot 11-app.png
+PASS  search finds NVDA
+      screenshot 12-search.png
+PASS  NVDA added to the watchlist
+PASS  unknown typed symbol refused
+PASS  unknown symbol kept off the watchlist
+      screenshot 13-typed-unknown.png
+PASS  typed 7974.T added
+      payload (two symbols added): symbols=12 rows=11 total=296388 bytes (289 KB) rowCap=11 sizes=5 per size: 373x419(tall 340x400)=67K 373x414(tall 340x400)=67K 324x459(tall 260x340)=64K 684x274(wide 360x220)=65K 390x381(wide 380x340)=67K
+      update size: 293728 B with 10 rows of 10 symbols, 296388 B with 11 rows of 12
+PASS  widget update 289 KB with 12 symbols (budget 340 KB, limit ~500 KB)
+PASS  list capped at 11 rows (the last counts the rest): 289 KB is the most any watchlist sends
+      screenshot 14-reordered.png
+PASS  drag moved NVDA above MC.PA
+PASS  7974.T removed
+PASS  Undo puts 7974.T back
+PASS  default range 5D saved
+      screenshot 15-app-settings.png
+== widget after the edits, and its edit icon
+PASS  widget list shows NVDA above MC.PA
+PASS  removed symbol gone from the widget
+      screenshot 16-widget-edited.png
+PASS  edit icon opens the app screen
+PASS  Done shown when opened from the widget
+      screenshot 17-app-from-widget.png
+PASS  Done returns to the home screen
+      screenshot 18-app-folded.png
+PASS  app screen on the cover screen
+      screenshot 19-app-dark.png
+PASS  no widget errors in logcat
+== recorded responses, cache and refresh log
+      16 responses saved in http-log/
+      15 HTTP 200
+      1 HTTP 404
+      12-14 13:28:41.578  3070  3102 I MarketData: focus D05.SI 1Y: D05.SI 1Y
+      12-14 13:28:53.805  3070  3102 I MarketData: focus D05.SI 5D: D05.SI 5D
+      12-14 13:29:04.946  3070  3110 I MarketData: focus D05.SI 1M: D05.SI 1M
+      12-14 13:30:19.370  3070  3111 I MarketData: focus 0700.HK 1Y: 0700.HK 1D,1Y
+      12-14 13:30:25.635  3070  3110 I MarketData: focus D05.SI 1Y: D05.SI 1D
+      12-14 13:31:28.809  3070  3102 I MarketData: list 4 symbols: 4/4 quotes via spark
+      12-14 13:31:45.390  3070  3102 I MarketData: focus D05.SI 1D: D05.SI 1D
+      12-14 13:32:44.829  3070  3110 I MarketData: list 4 symbols: 4/4 quotes via spark
+      12-14 13:33:11.989  3070  3102 I MarketData: focus NVDA 1D: NVDA 1D
+      12-14 13:34:03.831  3070  3110 I MarketData: focus 7974.T 1D: 7974.T 1D
+      12-14 13:35:13.031  3070  3110 I MarketData: list 4 symbols: 4/4 quotes via spark
+      12-14 13:36:18.736  3070  3102 I MarketData: list 4 symbols: 4/4 quotes via spark
+== 68 passed, 0 failed

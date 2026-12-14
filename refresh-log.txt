@@ -1,0 +1,19 @@
+--------- beginning of main
+12-14 13:25:40.468  3070  3111 I MarketData: list 10 symbols: 10/10 quotes via spark
+12-14 13:27:06.953  3070  3103 I MarketData: list 4 symbols: 4/4 quotes via spark
+12-14 13:27:24.073  3070  3102 I MarketData: focus ^GSPC 5D: ^GSPC 1D,5D
+12-14 13:27:24.813  3070  3102 I MarketData: focus ^GSPC 5D: ^GSPC 1D,5D
+12-14 13:27:54.165  3070  3110 I MarketData: focus ^GSPC 1M: ^GSPC 1M
+12-14 13:28:25.325  3070  3110 I MarketData: focus D05.SI 1D: D05.SI 1D
+12-14 13:28:41.578  3070  3102 I MarketData: focus D05.SI 1Y: D05.SI 1Y
+12-14 13:28:53.805  3070  3102 I MarketData: focus D05.SI 5D: D05.SI 5D
+12-14 13:29:04.946  3070  3110 I MarketData: focus D05.SI 1M: D05.SI 1M
+12-14 13:30:19.370  3070  3111 I MarketData: focus 0700.HK 1Y: 0700.HK 1D,1Y
+12-14 13:30:25.635  3070  3110 I MarketData: focus D05.SI 1Y: D05.SI 1D
+12-14 13:31:28.809  3070  3102 I MarketData: list 4 symbols: 4/4 quotes via spark
+12-14 13:31:45.390  3070  3102 I MarketData: focus D05.SI 1D: D05.SI 1D
+12-14 13:32:44.829  3070  3110 I MarketData: list 4 symbols: 4/4 quotes via spark
+12-14 13:33:11.989  3070  3102 I MarketData: focus NVDA 1D: NVDA 1D
+12-14 13:34:03.831  3070  3110 I MarketData: focus 7974.T 1D: 7974.T 1D
+12-14 13:35:13.031  3070  3110 I MarketData: list 4 symbols: 4/4 quotes via spark
+12-14 13:36:18.736  3070  3102 I MarketData: list 4 symbols: 4/4 quotes via spark

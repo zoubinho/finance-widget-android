@@ -1,0 +1,6 @@
+chart 1D AAPL: OK · 79 points · price 338.65 · prev 341.43
+chart 1Y AAPL: OK · 251 points
+spark ^GSPC,D05.SI,BTC-USD: OK · 3/3 quotes
+search "dbs": OK · 7 matches · first D05.SI
+chart unknown symbol: OK · reported as not found (NOTAREALSYMBOLX: No data found, symbol may be delisted)
+Endpoint check finished

@@ -1,0 +1,3 @@
+GET https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=5d&interval=15m&includePrePost=false
+HTTP 200
+retry-after: null
