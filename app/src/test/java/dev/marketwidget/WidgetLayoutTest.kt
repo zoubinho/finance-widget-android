@@ -60,18 +60,29 @@ class WidgetLayoutTest {
 
     @Test
     fun `row cap keeps the rows of one update within budget`() {
-        val cover = DpSize(373.dp, 419.dp)
-        val inner = DpSize(390.dp, 380.dp)
+        // Sizes the Fold emulator's launcher reported for one 4x4 widget.
+        val fold = listOf(
+            DpSize(373.dp, 419.dp), DpSize(373.dp, 414.dp), DpSize(324.dp, 459.dp),
+            DpSize(684.dp, 274.dp), DpSize(390.dp, 381.dp),
+        )
+        val phone = listOf(DpSize(373.dp, 419.dp), DpSize(684.dp, 274.dp))
         val small = DpSize(150.dp, 160.dp)
-        // Usual Fold case: cover and inner both show the list: 32 rows each, above the 30 allowed.
-        assertEquals(32, WidgetLayout.rowCap(listOf(cover, inner)))
-        assertTrue(WidgetLayout.rowCap(listOf(cover, inner)) >= Symbols.MAX_WATCHLIST)
-        // A 2x2 shows no list, so it does not take a share.
-        assertEquals(32, WidgetLayout.rowCap(listOf(cover, inner, small)))
-        assertEquals(64, WidgetLayout.rowCap(listOf(small)))
-        assertEquals(64, WidgetLayout.rowCap(emptyList()))
-        // Many list sizes: fewer rows each, never below 8.
-        assertEquals(16, WidgetLayout.rowCap(List(4) { DpSize((400 + it).dp, 420.dp) }))
-        assertEquals(8, WidgetLayout.rowCap(List(12) { DpSize((400 + it).dp, 420.dp) }))
+        assertEquals(11, WidgetLayout.rowCap(fold))
+        assertEquals(15, WidgetLayout.rowCap(fold.take(4)))
+        // Portrait and landscape only: the whole watchlist fits.
+        assertTrue(WidgetLayout.rowCap(phone) >= Symbols.MAX_WATCHLIST)
+        // A 2x2 shows no list, so it costs little and takes no share of the rows.
+        assertTrue(WidgetLayout.rowCap(phone + small) >= Symbols.MAX_WATCHLIST)
+        assertTrue(WidgetLayout.rowCap(listOf(small)) >= Symbols.MAX_WATCHLIST)
+        assertTrue(WidgetLayout.rowCap(emptyList()) >= Symbols.MAX_WATCHLIST)
+        // Ever more sizes: fewer rows each, never below 6.
+        assertEquals(6, WidgetLayout.rowCap(List(12) { DpSize((400 + it).dp, 420.dp) }))
+    }
+
+    @Test
+    fun `rows shown stop at the cap, the last one counting the rest`() {
+        assertEquals(10, WidgetLayout.rowsShown(10, 11))
+        assertEquals(11, WidgetLayout.rowsShown(11, 11))
+        assertEquals(11, WidgetLayout.rowsShown(30, 11))
     }
 }

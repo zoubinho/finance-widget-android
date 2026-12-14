@@ -112,7 +112,8 @@ payload() { # payload LABEL: size of the update the widget sends to the launcher
         sleep 1
     done
     echo "      payload ($1): ${line#*WidgetPayload: }" >&2
-    sed -n 's/.*symbols=\([0-9]*\) total=\([0-9]*\) bytes.*/\1 \2/p' <<< "$line"
+    # Prints: symbols, list rows shown per size, total bytes.
+    sed -n 's/.*symbols=\([0-9]*\) rows=\([0-9]*\) total=\([0-9]*\) bytes.*/\1 \2 \3/p' <<< "$line"
 }
 emu() { # emulator console command; succeeds only if the console answers OK
     $ADB emu "$@" 2>&1 | tr -d '\r' | grep -qx OK
@@ -197,7 +198,7 @@ tap "1D" || bad "1D chip not tappable"
 wait_for "^GSPC 1D chart" || bad "1D chart not shown after tapping 1D"
 shot 03-home
 echo "      widget size: $(widget_dp 03-home)"
-read -r p_n1 p_b1 <<< "$(payload "after placing")"
+payload "after placing" >/dev/null
 highlights 03-home "^GSPC" "1D"
 
 echo "== tap a list row: focus changes in place"
@@ -335,6 +336,8 @@ luma=$(bg_luma 10-system-day)
 [ "${luma:-0}" -gt 160 ] && ok "Follow system + phone light: light widget (luma $luma)" || bad "widget not light in day mode (luma ${luma:-?})"
 
 echo "== app screen: search, add, typed symbols, reorder, remove, default range"
+# Measured here and after two symbols are added: same launcher sizes (no fold in between).
+read -r p_n1 p_r1 p_b1 <<< "$(payload "before adding symbols")"
 open_app
 scroll_top
 shot 11-app
@@ -360,15 +363,24 @@ if has "Add 7974.T as typed"; then tap "Add 7974.T as typed"; else tap "Add 7974
 wait_list 7974.T yes && ok "typed 7974.T added" || bad "typed 7974.T not added"
 clear_search
 sleep "$WAIT" # let the quotes of the new symbols land, so their rows are full size
-read -r p_n2 p_b2 <<< "$(payload "two symbols added")"
-# Android drops a widget update above ~500 KB (one-way binder limit) and the launcher then ignores
-# the widget. The app allows 30 symbols, so project the measured size per symbol out to 30.
+read -r p_n2 p_r2 p_b2 <<< "$(payload "two symbols added")"
+# Android drops a widget update above ~500 KB (it froze the widget at 545 KB); the app aims for
+# 340 KB. Past its row cap the widget lists no more rows, so the capped size is the worst case;
+# below it, project the measured cost per row out to the 30 symbols the app allows.
+budget=$((340 * 1024))
 if [ -n "${p_b1:-}" ] && [ -n "${p_b2:-}" ] && [ "${p_n2:-0}" -gt "${p_n1:-0}" ]; then
-    per=$(( (p_b2 - p_b1) / (p_n2 - p_n1) ))
-    at30=$(( p_b2 + (30 - p_n2) * per ))
-    echo "      update size: ${p_b1} B at ${p_n1} symbols, ${p_b2} B at ${p_n2}; ${per} B per symbol; ~$((at30 / 1024)) KB at 30"
-    [ "$p_b2" -lt $((300 * 1024)) ] && ok "widget update $((p_b2 / 1024)) KB with $p_n2 symbols (limit ~500 KB)" || bad "widget update too large: $((p_b2 / 1024)) KB with $p_n2 symbols"
-    [ "$at30" -lt $((420 * 1024)) ] && ok "projected update at 30 symbols ~$((at30 / 1024)) KB, under 420 KB" || bad "projected update at 30 symbols ~$((at30 / 1024)) KB: too close to the ~500 KB limit"
+    echo "      update size: ${p_b1} B with ${p_r1} rows of ${p_n1} symbols, ${p_b2} B with ${p_r2} rows of ${p_n2}"
+    [ "$p_b2" -lt "$budget" ] && ok "widget update $((p_b2 / 1024)) KB with $p_n2 symbols (budget 340 KB, limit ~500 KB)" || bad "widget update too large: $((p_b2 / 1024)) KB with $p_n2 symbols"
+    if [ "$p_r2" -lt "$p_n2" ]; then
+        ok "list capped at $p_r2 rows (the last counts the rest): $((p_b2 / 1024)) KB is the most any watchlist sends"
+    elif [ "$p_r2" -gt "$p_r1" ]; then
+        per=$(( (p_b2 - p_b1) / (p_r2 - p_r1) ))
+        at30=$(( p_b2 + (30 - p_r2) * per ))
+        echo "      ${per} B per row across all sizes; ~$((at30 / 1024)) KB at 30 rows"
+        [ "$at30" -lt $((420 * 1024)) ] && ok "projected update at 30 symbols ~$((at30 / 1024)) KB" || bad "projected update at 30 symbols ~$((at30 / 1024)) KB: too close to the ~500 KB limit"
+    else
+        bad "row count did not change between measurements (${p_r1} -> ${p_r2})"
+    fi
 else
     bad "could not measure the widget update size (${p_n1:-?}/${p_b1:-?}, ${p_n2:-?}/${p_b2:-?})"
 fi

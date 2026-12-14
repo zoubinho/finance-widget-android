@@ -51,10 +51,11 @@ class PayloadReceiver : BroadcastReceiver() {
                     }
                     val sizes = parts.joinToString(" ")
                     val total = bytes(widget.compose(context, id, options = options))
+                    val cap = WidgetLayout.rowCap(reported)
                     Log.i(
                         TAG,
-                        "symbols=$symbols total=$total bytes (${total / 1024} KB) rowCap=${WidgetLayout.rowCap(reported)} " +
-                            "per size: $sizes",
+                        "symbols=$symbols rows=${WidgetLayout.rowsShown(symbols, cap)} total=$total bytes " +
+                            "(${total / 1024} KB) rowCap=$cap sizes=${reported.size} per size: $sizes",
                     )
                 }
             } catch (e: Exception) {

@@ -435,8 +435,8 @@ private fun ChartTapZones() {
 // ---- list ----
 
 /**
- * Every row is sent to the launcher in each size's layout, so past [rowCap] rows (only when the
- * launcher reports many sizes) the list ends with a count of the rest instead.
+ * Every row is sent to the launcher in each size's layout, so past [rowCap] rows (the Fold
+ * launcher reports 4 to 5 sizes: about 11 rows) the list ends with a count of the rest instead.
  */
 @Composable
 private fun WatchList(model: WidgetModel, rowCap: Int, modifier: GlanceModifier) {

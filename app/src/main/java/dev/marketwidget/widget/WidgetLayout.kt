@@ -43,12 +43,17 @@ object WidgetLayout {
     val sizes: Set<DpSize> = setOf(Small, Tall, TallMid, TallLarge, Square, Wide, WideLarge, WideXL)
 
     /**
-     * List rows across all the sizes of one update. A row costs about 4 KB in each size that
-     * shows the list, and one size without rows about 20 KB, so this keeps an update near 300 KB
-     * whatever the launcher reports. Two list sizes (the usual case) show 30 rows each.
+     * Budget for one update. Android refuses one above ~500 KB (seen at 545 KB: the launcher then
+     * froze the widget), and updates of several widgets can be in flight to the launcher at once.
      */
-    const val ROW_BUDGET = 64
-    private const val MIN_ROWS = 8
+    const val UPDATE_BUDGET_BYTES = 340 * 1024
+
+    // Measured on the Pixel Fold emulator (Glance 1.2, API 37): a list row costs about 4 KB in
+    // each size that shows the list, a list size without rows about 19 KB, a 2x2 about 4 KB.
+    private const val ROW_BYTES = 4_200
+    private const val LIST_SIZE_BYTES = 20_000
+    private const val SMALL_SIZE_BYTES = 6_000
+    private const val MIN_ROWS = 6
 
     fun bucketFor(size: DpSize): LayoutBucket = when {
         size.width < 170.dp || size.height < 170.dp -> LayoutBucket.SMALL
@@ -87,10 +92,19 @@ object WidgetLayout {
         return listOf(DpSize(minW.dp, maxH.dp), DpSize(maxW.dp, minH.dp)).distinct()
     }
 
-    /** How many list rows each size may show, given all the sizes composed in one update. */
+    /**
+     * How many list rows each size may show, given all the sizes composed in one update. The Fold
+     * launcher reports 4 to 5 sizes (cover and inner screen, portrait and landscape), which leaves
+     * room for about 11 rows; a phone reporting 2 gets 36, more than the watchlist holds.
+     */
     fun rowCap(composed: List<DpSize>): Int {
-        // Nothing reported: Glance composes a single (minimum) size.
-        val withList = composed.count { bucketFor(designFor(it)) != LayoutBucket.SMALL }.coerceAtLeast(1)
-        return (ROW_BUDGET / withList).coerceAtLeast(MIN_ROWS)
+        val withList = composed.count { bucketFor(designFor(it)) != LayoutBucket.SMALL }
+        // Nothing reported: Glance composes a single size.
+        val lists = withList.coerceAtLeast(1)
+        val spare = UPDATE_BUDGET_BYTES - (composed.size - withList) * SMALL_SIZE_BYTES - lists * LIST_SIZE_BYTES
+        return (spare / (lists * ROW_BYTES)).coerceAtLeast(MIN_ROWS)
     }
+
+    /** Rows a list shows for [symbols] under [rowCap]: the last one says how many are left out. */
+    fun rowsShown(symbols: Int, rowCap: Int): Int = minOf(symbols, rowCap)
 }

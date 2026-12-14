@@ -92,13 +92,16 @@ the earlier builds were already close: 456 KB with 10 symbols, 516 KB (frozen) w
 `SizeMode.Responsive` sends a layout for all 8 tuned sizes in every update, each carrying every
 list row (~4 KB per row per layout).
 
-The widget now composes only the sizes the launcher reports it can be shown at (`SizeMode.Exact`;
-on the Fold, the cover and the inner screen) and draws the chart at that real size. Each real size
-still gets the layout of the tuned size Android would have picked for it, so the buckets are the
-same as before. Rows are leaner too. If a launcher ever reports many sizes, each list shows fewer
-rows (never under 8) and ends with "+N more in the app" rather than freezing. The smoke test
-measures the update and fails above 300 KB at 12 symbols or a projected 420 KB at 30.
+The widget now composes only the sizes the launcher reports it can be shown at (`SizeMode.Exact`)
+and draws the chart at that real size. Each real size still gets the layout of the tuned size
+Android would have picked for it, so the buckets are the same as before. But the Fold's launcher
+reports 4 to 5 sizes for one widget (cover and inner screen, portrait and landscape), and every
+update must carry all of them. A list row costs ~4 KB in each, so with a 340 KB budget per update
+the widget lists **at most 11 rows on the Fold**; a longer watchlist ends the list with "+N more
+in the app" instead of freezing. A phone reporting two sizes lists all 30. The smoke test measures
+the update and fails above 340 KB.
 
+- [ ] With more than 11 symbols, the widget list ends with "+N more in the app"; nothing freezes.
 - [ ] Resize the widget: it lays out again for the new size within a second or so of letting go.
 - [ ] Fold and unfold: the cover and inner layouts appear at once, as before.
 
