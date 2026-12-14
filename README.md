@@ -81,8 +81,26 @@ phone's, so it does not replace the device check below.
       it; it also clears itself at the next redraw after 5 minutes.
 
 A widget is told only which view was tapped, never where, and cannot follow a drag. So the chart is
-covered by 24 invisible tap zones side by side: each picks the data point nearest its centre. On a
-1Y chart that is one point per ~10 trading days; on 1D, one per ~20 minutes.
+covered by 16 invisible tap zones side by side: each picks the data point nearest its centre. On a
+1Y chart that is one point per ~15 trading days; on 1D, one per ~25 minutes.
+
+### Widget update size (found while testing this)
+
+Android refuses a widget update above roughly 500 KB, and the launcher then stops applying the
+widget's updates: it looks frozen (taps do nothing, prices stop moving). The emulator run showed
+the earlier builds were already close: 456 KB with 10 symbols, 516 KB (frozen) with 12, because
+`SizeMode.Responsive` sends a layout for all 8 tuned sizes in every update, each carrying every
+list row (~4 KB per row per layout).
+
+The widget now composes only the sizes the launcher reports it can be shown at (`SizeMode.Exact`;
+on the Fold, the cover and the inner screen) and draws the chart at that real size. Each real size
+still gets the layout of the tuned size Android would have picked for it, so the buckets are the
+same as before. Rows are leaner too. If a launcher ever reports many sizes, each list shows fewer
+rows (never under 8) and ends with "+N more in the app" rather than freezing. The smoke test
+measures the update and fails above 300 KB at 12 symbols or a projected 420 KB at 30.
+
+- [ ] Resize the widget: it lays out again for the new size within a second or so of letting go.
+- [ ] Fold and unfold: the cover and inner layouts appear at once, as before.
 
 ## Phase 4.1: ranges other than 1D (fix)
 

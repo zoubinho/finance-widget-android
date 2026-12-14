@@ -20,6 +20,7 @@ import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.LocalAppWidgetOptions
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
@@ -93,11 +94,16 @@ private fun rootModifier(padding: Dp = Pad): GlanceModifier = GlanceModifier
     .cornerRadius(android.R.dimen.system_app_widget_background_radius)
     .padding(padding)
 
+/** Normal weight is left unset: each explicit weight adds a span to the text sent to the launcher. */
 private fun style(color: ColorProvider, size: TextUnit, bold: Boolean = false) =
-    TextStyle(color = color, fontSize = size, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal)
+    TextStyle(color = color, fontSize = size, fontWeight = if (bold) FontWeight.Bold else null)
 
 // ---- entry ----
 
+/**
+ * Composed once per size the launcher reports (exact mode). [LocalSize] is the real size, used for
+ * every dimension; the tuned [design] size it falls on picks the bucket and the fixed choices.
+ */
 @Composable
 fun MarketWidgetContent(model: WidgetModel) {
     val size = LocalSize.current
@@ -105,10 +111,12 @@ fun MarketWidgetContent(model: WidgetModel) {
         EmptyState()
         return
     }
-    when (WidgetLayout.bucketFor(size)) {
+    val design = WidgetLayout.designFor(size)
+    val rowCap = WidgetLayout.rowCap(WidgetLayout.reportedSizes(LocalAppWidgetOptions.current))
+    when (WidgetLayout.bucketFor(design)) {
         LayoutBucket.SMALL -> SmallLayout(model, size)
-        LayoutBucket.TALL -> TallLayout(model, size)
-        LayoutBucket.WIDE -> WideLayout(model, size)
+        LayoutBucket.TALL -> TallLayout(model, design, size, rowCap)
+        LayoutBucket.WIDE -> WideLayout(model, design, size, rowCap)
     }
 }
 
@@ -144,9 +152,9 @@ private fun SmallLayout(model: WidgetModel, size: DpSize) {
 
 /** Narrow and tall (cover screen): focus panel on top, scrollable list below. */
 @Composable
-private fun TallLayout(model: WidgetModel, size: DpSize) {
+private fun TallLayout(model: WidgetModel, design: DpSize, size: DpSize, rowCap: Int) {
     val contentWidth = size.width - Pad * 2
-    val showStats = size.height >= 360.dp
+    val showStats = design.height >= 360.dp
     // Header, price, chips (+ their gap), stats, and the gaps above the chart, chips, stats and list.
     val fixed = HeaderHeight + PriceHeight + ChipsHeight + Gap * 4 + (if (showStats) StatsHeight + Gap * 2 else 0.dp)
     // The chart takes what is left after keeping about two and a half list rows visible.
@@ -155,7 +163,7 @@ private fun TallLayout(model: WidgetModel, size: DpSize) {
     // Glance caps a Column at 10 children, so gaps are top padding rather than Spacers.
     Column(rootModifier()) {
         FocusHeader(model)
-        PriceLine(model, large = contentWidth >= 240.dp)
+        PriceLine(model, large = design.width - Pad * 2 >= 240.dp)
         Box(GlanceModifier.fillMaxWidth().padding(top = Gap)) {
             ChartImage(
                 model.series, model.focused, model.range, model.seriesFailure, model.stale, contentWidth, chartHeight,
@@ -165,17 +173,17 @@ private fun TallLayout(model: WidgetModel, size: DpSize) {
         RangeChips(model.range, GlanceModifier.padding(top = Gap))
         if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
         Box(GlanceModifier.fillMaxWidth().defaultWeight().padding(top = Gap)) {
-            WatchList(model, GlanceModifier.fillMaxSize())
+            WatchList(model, rowCap, GlanceModifier.fillMaxSize())
         }
     }
 }
 
 /** Wide (unfolded): focus panel on the left (~60%), list on the right. */
 @Composable
-private fun WideLayout(model: WidgetModel, size: DpSize) {
+private fun WideLayout(model: WidgetModel, design: DpSize, size: DpSize, rowCap: Int) {
     val listWidth = size.width * 0.4f - Pad
     val focusWidth = size.width - Pad * 2 - listWidth - 10.dp
-    val showStats = size.height >= 260.dp
+    val showStats = design.height >= 260.dp
     val fixed = HeaderHeight + PriceHeight + ChipsHeight + Gap * 3 + (if (showStats) StatsHeight + Gap else 0.dp)
     val chartHeight = (size.height - Pad * 2 - fixed).coerceAtLeast(40.dp)
 
@@ -193,7 +201,7 @@ private fun WideLayout(model: WidgetModel, size: DpSize) {
             if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
         }
         Spacer(GlanceModifier.width(10.dp))
-        WatchList(model, GlanceModifier.width(listWidth).fillMaxHeight())
+        WatchList(model, rowCap, GlanceModifier.width(listWidth).fillMaxHeight())
     }
 }
 
@@ -426,41 +434,60 @@ private fun ChartTapZones() {
 
 // ---- list ----
 
+/**
+ * Every row is sent to the launcher in each size's layout, so past [rowCap] rows (only when the
+ * launcher reports many sizes) the list ends with a count of the rest instead.
+ */
 @Composable
-private fun WatchList(model: WidgetModel, modifier: GlanceModifier) {
+private fun WatchList(model: WidgetModel, rowCap: Int, modifier: GlanceModifier) {
+    val shown = if (model.rows.size > rowCap) model.rows.take(rowCap - 1) else model.rows
+    val hidden = model.rows.size - shown.size
     LazyColumn(modifier) {
-        items(model.rows, itemId = { it.symbol.hashCode().toLong() }) { row ->
+        items(shown, itemId = { it.symbol.hashCode().toLong() }) { row ->
             WatchRowView(row, focused = row.symbol == model.focusedSymbol)
+        }
+        if (hidden > 0) {
+            item(itemId = MORE_ROW_ID) {
+                Text(
+                    "+$hidden more in the app",
+                    style = style(GlanceTheme.colors.onSurfaceVariant, 11.sp),
+                    modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+            }
         }
     }
 }
 
+// Outside the Int range of the symbol hash codes used for the rows.
+private const val MORE_ROW_ID = Int.MIN_VALUE - 1L
+
+/**
+ * Kept lean: a row is repeated in every size's layout of the update, about 4 KB each. Only the
+ * focused row gets rounded corners (others are transparent); the price column has no line cap
+ * since a wrap-content column never squeezes its text.
+ */
 @Composable
 private fun WatchRowView(row: WatchRow, focused: Boolean) {
     val c = GlanceTheme.colors
     val q = row.quote
     val primaryText = if (focused) c.onSecondaryContainer else c.onSurface
-    val base = GlanceModifier.fillMaxWidth().cornerRadius(12.dp)
-    // Outer column adds a 2dp gap between rows without making the gap tappable for the wrong row.
-    Column(GlanceModifier.fillMaxWidth().padding(vertical = 1.dp)) {
-        Row(
-            modifier = base
-                .background(if (focused) c.secondaryContainer else Transparent)
-                .clickable(actionRunCallback<SelectSymbolAction>(actionParametersOf(WidgetParams.Symbol to row.symbol)))
-                .padding(horizontal = 8.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Name first, in bold; the ticker under it. Before the first quote: the ticker, then "—".
-            val name = q?.shortName
-            Column(GlanceModifier.defaultWeight()) {
-                Text(name ?: row.symbol, style = style(primaryText, 13.sp, bold = true), maxLines = 1)
-                Text(if (name != null) row.symbol else Format.MISSING, style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
-            }
-            Spacer(GlanceModifier.width(6.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(Format.price(row.symbol, q?.price), style = style(primaryText, 13.sp), maxLines = 1)
-                Text(Format.percent(q?.changePercent), style = style(changeColor(q?.change), 11.sp, bold = true), maxLines = 1)
-            }
+    val base = if (focused) GlanceModifier.fillMaxWidth().cornerRadius(12.dp) else GlanceModifier.fillMaxWidth()
+    Row(
+        modifier = base
+            .background(if (focused) c.secondaryContainer else Transparent)
+            .clickable(actionRunCallback<SelectSymbolAction>(actionParametersOf(WidgetParams.Symbol to row.symbol)))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Name first, in bold; the ticker under it. Before the first quote: the ticker, then "—".
+        val name = q?.shortName
+        Column(GlanceModifier.defaultWeight()) {
+            Text(name ?: row.symbol, style = style(primaryText, 13.sp, bold = true), maxLines = 1)
+            Text(if (name != null) row.symbol else Format.MISSING, style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
+        }
+        Column(GlanceModifier.padding(start = 6.dp), horizontalAlignment = Alignment.End) {
+            Text(Format.price(row.symbol, q?.price), style = style(primaryText, 13.sp))
+            Text(Format.percent(q?.changePercent), style = style(changeColor(q?.change), 11.sp, bold = true))
         }
     }
 }

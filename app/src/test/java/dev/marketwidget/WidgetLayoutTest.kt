@@ -2,6 +2,7 @@ package dev.marketwidget
 
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.marketwidget.data.Symbols
 import dev.marketwidget.widget.LayoutBucket
 import dev.marketwidget.widget.WidgetLayout
 import org.junit.Assert.assertEquals
@@ -22,19 +23,8 @@ class WidgetLayoutTest {
         assertEquals(LayoutBucket.WIDE, WidgetLayout.bucketFor(WidgetLayout.WideXL))
     }
 
-    /**
-     * Mirrors how Android 12+ picks among responsive layouts: the declared size that fits inside
-     * the widget with the smallest squared distance, else the smallest declared size.
-     */
-    private fun hostPick(actual: DpSize): DpSize {
-        val fitting = WidgetLayout.sizes.filter { it.width <= actual.width && it.height <= actual.height }
-        if (fitting.isEmpty()) return WidgetLayout.sizes.minBy { it.width.value * it.height.value }
-        return fitting.minBy {
-            val dw = actual.width.value - it.width.value
-            val dh = actual.height.value - it.height.value
-            dw * dw + dh * dh
-        }
-    }
+    /** The tuned size a real size falls on, as Android 12+ picks among declared sizes. */
+    private fun hostPick(actual: DpSize): DpSize = WidgetLayout.designFor(actual)
 
     private fun bucketOnHost(w: Int, h: Int) = WidgetLayout.bucketFor(hostPick(DpSize(w.dp, h.dp)))
 
@@ -58,5 +48,30 @@ class WidgetLayoutTest {
         assertEquals(WidgetLayout.TallMid, hostPick(DpSize(280.dp, 370.dp)))    // 3x3 cover
         // The inner 4x4 is tall enough for the stats row (shown from 260dp in the wide layout).
         assertTrue(WidgetLayout.Square.height >= 260.dp)
+    }
+
+    @Test
+    fun `design size follows the platform rule, with its 1dp rounding tolerance`() {
+        assertEquals(WidgetLayout.Tall, hostPick(DpSize(179.5.dp, 279.5.dp)))
+        assertEquals(WidgetLayout.Small, hostPick(DpSize(178.dp, 400.dp)))  // too narrow for Tall
+        assertEquals(WidgetLayout.Small, hostPick(DpSize(60.dp, 60.dp)))    // nothing fits: smallest
+        assertEquals(WidgetLayout.WideXL, hostPick(DpSize(900.dp, 500.dp)))
+    }
+
+    @Test
+    fun `row cap keeps the rows of one update within budget`() {
+        val cover = DpSize(373.dp, 419.dp)
+        val inner = DpSize(390.dp, 380.dp)
+        val small = DpSize(150.dp, 160.dp)
+        // Usual Fold case: cover and inner both show the list: 32 rows each, above the 30 allowed.
+        assertEquals(32, WidgetLayout.rowCap(listOf(cover, inner)))
+        assertTrue(WidgetLayout.rowCap(listOf(cover, inner)) >= Symbols.MAX_WATCHLIST)
+        // A 2x2 shows no list, so it does not take a share.
+        assertEquals(32, WidgetLayout.rowCap(listOf(cover, inner, small)))
+        assertEquals(64, WidgetLayout.rowCap(listOf(small)))
+        assertEquals(64, WidgetLayout.rowCap(emptyList()))
+        // Many list sizes: fewer rows each, never below 8.
+        assertEquals(16, WidgetLayout.rowCap(List(4) { DpSize((400 + it).dp, 420.dp) }))
+        assertEquals(8, WidgetLayout.rowCap(List(12) { DpSize((400 + it).dp, 420.dp) }))
     }
 }

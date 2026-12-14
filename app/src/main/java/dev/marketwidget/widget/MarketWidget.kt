@@ -22,7 +22,8 @@ import dev.marketwidget.work.RefreshScheduler
 
 class MarketWidget : GlanceAppWidget() {
 
-    override val sizeMode = SizeMode.Responsive(WidgetLayout.sizes)
+    /** One layout per size the launcher can show this widget at; see [WidgetLayout]. */
+    override val sizeMode: SizeMode = SizeMode.Exact
 
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
 
