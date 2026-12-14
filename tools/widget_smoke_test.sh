@@ -136,6 +136,9 @@ grep -q '^spark .*: OK' "$OUT/endpoint-check.txt" && echo "INFO  spark endpoint 
     || echo "INFO  spark endpoint unavailable: list rows use per-symbol chart calls"
 shot 01-endpoints
 
+echo "== default chart range: a new widget follows it"
+scroll_to default_range_5D --id && tap default_range_5D --id || bad "default range 5D control"
+
 echo "== pin the widget from the app"
 scroll_to "Add widget to home screen" && tap "Add widget to home screen" || bad "pin button"
 # Pixel Launcher / Launcher3 pin sheet; wording differs between versions. Its button appears only
@@ -163,6 +166,19 @@ done
 if has "as of" --contains; then ok "'as of' time shown"; else bad "'as of' time missing"; fi
 # Glance's error layout ("Can't show content" / "Glance App Widget Error").
 if has "show content" --contains || has "Glance App Widget Error" --contains; then bad "Glance error layout shown"; else ok "no Glance error layout"; fi
+# The app's default range was set to 5D before pinning; no chip has been tapped on this widget.
+if wait_for "^GSPC 5D chart"; then ok "new widget opens on the default range (5D) with data"; else bad "new widget has no 5D chart"; fi
+shot 03-default-5d
+highlights 03-default-5d "^GSPC" "5D"
+# Changing the default while the widget is placed: the widget must fetch the new range itself.
+open_app
+scroll_to default_range_1M --id && tap default_range_1M --id || bad "default range 1M control"
+$ADB shell input keyevent KEYCODE_HOME; sleep "$WAIT"
+goto_widget || bad "widget missing after changing the default range"
+if wait_for "^GSPC 1M chart"; then ok "placed widget follows a new default range (1M) with data"; else bad "placed widget has no 1M chart after the default changed"; fi
+shot 03-default-1m
+tap "1D" || bad "1D chip not tappable"
+wait_for "^GSPC 1D chart" || bad "1D chart not shown after tapping 1D"
 shot 03-home
 echo "      widget size: $(widget_dp 03-home)"
 highlights 03-home "^GSPC" "1D"
@@ -185,6 +201,36 @@ if wait_for "$TARGET 1Y chart"; then ok "chart switched to 1Y"; else bad "chart 
 [ "$(resumed)" = "$launcher_before" ] && ok "no activity opened on chip tap" || bad "an activity opened: $(resumed)"
 shot 05-range-1y
 highlights 05-range-1y "$TARGET" "1Y"
+
+echo "== the other ranges, with the app process stopped first (as on a phone left idle)"
+$ADB shell am kill "$PKG"; sleep 1
+[ -z "$($ADB shell pidof "$PKG" | tr -d '\r')" ] && echo "      app process stopped" || echo "      app process still running"
+tap "5D" || bad "5D chip not tappable"
+if wait_for "$TARGET 5D chart"; then ok "chart switched to 5D with data"; else bad "no 5D chart"; fi
+shot 05-range-5d
+highlights 05-range-5d "$TARGET" "5D"
+tap "1M" || bad "1M chip not tappable"
+if wait_for "$TARGET 1M chart"; then ok "chart switched to 1M with data"; else bad "no 1M chart"; fi
+shot 05-range-1m
+tap "1Y" || bad "1Y chip not tappable"
+if wait_for "$TARGET 1Y chart"; then ok "back on 1Y"; else bad "1Y chart missing on the way back"; fi
+
+echo "== offline: the chart area says why, then recovers"
+net() { # net enable|disable: Wi-Fi and mobile data
+    $ADB shell svc wifi "$1" >/dev/null 2>&1
+    $ADB shell cmd wifi set-wifi-enabled "${1}d" >/dev/null 2>&1
+    $ADB shell svc data "$1" >/dev/null 2>&1
+}
+net disable; sleep $((WAIT * 2))
+tap "0700.HK" || bad "row 0700.HK not tappable"
+if wait_for "1Y chart did not load"; then ok "offline: chart area says it did not load"; else bad "offline: no failure message"; fi
+has "No connection" && ok "offline: reason shown (No connection)" || bad "offline: reason missing: $(texts | grep -m3 -iE 'load|connection|error' | tr '\n' ' ')"
+shot 05-offline
+net enable
+# The tap's job retries 10, 20, 30 s later, so the chart should appear within a minute.
+if wait_for "0700.HK 1Y chart"; then ok "back online: chart loads without another tap"; else bad "chart did not recover after the network came back"; fi
+tap "$TARGET" || bad "row $TARGET not tappable"
+wait_for "$TARGET 1Y chart" || bad "focus did not return to $TARGET"
 
 echo "== fold / unfold"
 if emu fold; then

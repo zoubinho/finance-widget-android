@@ -46,6 +46,7 @@ import androidx.glance.unit.ColorProvider
 import dev.marketwidget.R
 import dev.marketwidget.app.MainActivity
 import dev.marketwidget.model.ChartRange
+import dev.marketwidget.model.FetchFailure
 import dev.marketwidget.model.PriceSeries
 import dev.marketwidget.model.Quote
 import kotlin.math.roundToInt
@@ -131,6 +132,8 @@ private fun SmallLayout(model: WidgetModel, size: DpSize) {
         ChartImage(
             series = model.sparkline,
             quote = q,
+            range = ChartRange.D1,
+            failure = model.sparklineFailure,
             stale = model.stale,
             width = size.width - pad * 2,
             height = sparkHeight,
@@ -154,7 +157,7 @@ private fun TallLayout(model: WidgetModel, size: DpSize) {
         FocusHeader(model)
         PriceLine(model, large = contentWidth >= 240.dp)
         Box(GlanceModifier.fillMaxWidth().padding(top = Gap)) {
-            ChartImage(model.series, model.focused, model.stale, contentWidth, chartHeight, GlanceModifier.fillMaxWidth().height(chartHeight))
+            ChartImage(model.series, model.focused, model.range, model.seriesFailure, model.stale, contentWidth, chartHeight, GlanceModifier.fillMaxWidth().height(chartHeight))
         }
         RangeChips(model.range, GlanceModifier.padding(top = Gap))
         if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
@@ -179,7 +182,7 @@ private fun WideLayout(model: WidgetModel, size: DpSize) {
             PriceLine(model, large = true)
             Spacer(GlanceModifier.height(Gap))
             // Takes whatever height is left, so a widget taller than its bucket still fills.
-            ChartImage(model.series, model.focused, model.stale, focusWidth, chartHeight, GlanceModifier.fillMaxWidth().defaultWeight())
+            ChartImage(model.series, model.focused, model.range, model.seriesFailure, model.stale, focusWidth, chartHeight, GlanceModifier.fillMaxWidth().defaultWeight())
             RangeChips(model.range, GlanceModifier.padding(top = Gap))
             if (showStats) Stats(model, GlanceModifier.padding(top = Gap))
         }
@@ -304,10 +307,28 @@ private fun Stat(label: String, value: String, modifier: GlanceModifier) {
 }
 
 @Composable
-private fun ChartImage(series: PriceSeries?, quote: Quote?, stale: Boolean, width: Dp, height: Dp, modifier: GlanceModifier) {
+private fun ChartImage(
+    series: PriceSeries?,
+    quote: Quote?,
+    range: ChartRange,
+    failure: FetchFailure?,
+    stale: Boolean,
+    width: Dp,
+    height: Dp,
+    modifier: GlanceModifier,
+) {
     if (series == null || series.points.size < 2) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            Text(if (quote == null) "Loading…" else "No chart data", style = style(GlanceTheme.colors.onSurfaceVariant, 11.sp))
+        val c = GlanceTheme.colors
+        Column(modifier, verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
+            when {
+                series != null -> Text("Too few ${range.label} prices to draw", style = style(c.onSurfaceVariant, 11.sp))
+                failure != null -> {
+                    Text("${range.label} chart did not load", style = style(c.onSurfaceVariant, 11.sp, bold = true), maxLines = 1)
+                    Text(failure.reason, style = style(c.onSurfaceVariant, 10.sp), maxLines = 2)
+                }
+                quote == null -> Text("Loading…", style = style(c.onSurfaceVariant, 11.sp))
+                else -> Text("Loading ${range.label} chart…", style = style(c.onSurfaceVariant, 11.sp), maxLines = 1)
+            }
         }
         return
     }

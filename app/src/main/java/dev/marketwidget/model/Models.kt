@@ -77,6 +77,13 @@ data class PriceSeries(
 
 data class QuoteWithSeries(val quote: Quote, val series: PriceSeries)
 
+/**
+ * The last failed fetch of one (symbol, range), kept until that series next arrives. The widget
+ * shows [reason] where the chart would be, rather than a bare "no data".
+ */
+@Serializable
+data class FetchFailure(val reason: String, val atMillis: Long)
+
 data class SymbolMatch(
     val symbol: String,
     val name: String?,

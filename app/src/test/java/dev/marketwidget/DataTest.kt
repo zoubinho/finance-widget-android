@@ -1,9 +1,14 @@
 package dev.marketwidget
 
 import dev.marketwidget.data.FakeMarketData
+import dev.marketwidget.data.store.CacheSnapshot
+import dev.marketwidget.data.store.MarketCache
 import dev.marketwidget.data.nextSymbol
 import dev.marketwidget.data.resolveFocus
 import dev.marketwidget.model.ChartRange
+import dev.marketwidget.model.PriceSeries
+import dev.marketwidget.model.Quote
+import dev.marketwidget.model.SeriesPoint
 import dev.marketwidget.widget.WidgetModel
 import dev.marketwidget.widget.isUp
 import org.junit.Assert.assertEquals
@@ -76,6 +81,31 @@ class DataTest {
 
         val stale = WidgetModel.build(FakeMarketData, storedFocus = "DELISTED", range = ChartRange.D1)
         assertEquals(FakeMarketData.watchlist().first(), stale.focusedSymbol)
+    }
+
+    @Test
+    fun `widget asks for a chart it shows but has no data for, not after a fresh failure`() {
+        val quote = Quote(symbol = "AAPL", price = 1.0, fetchedAtMillis = 0)
+        val d1 = PriceSeries("AAPL", ChartRange.D1, listOf(SeriesPoint(1, 1.0), SeriesPoint(2, 2.0)), 1.0, 0)
+        val base = MarketCache().withQuotes(listOf(quote)).withSeries(listOf(d1))
+        fun model(cache: MarketCache, range: ChartRange) =
+            WidgetModel.build(CacheSnapshot(listOf("AAPL"), cache), storedFocus = null, range = range, nowMillis = 0)
+
+        // 1D is cached (from the list refresh); 5D was never fetched: the widget must ask for it.
+        assertFalse(model(base, ChartRange.D1).needsFetch(0))
+        val d5 = model(base, ChartRange.D5)
+        assertNull(d5.series)
+        assertTrue(d5.needsFetch(0))
+
+        // After a failure it waits 5 minutes (a chip tap still retries at once), and shows why.
+        val failed = model(base.withFailure("AAPL", ChartRange.D5, "No connection", 1_000), ChartRange.D5)
+        assertEquals("No connection", failed.seriesFailure?.reason)
+        assertFalse(failed.needsFetch(1_000 + WidgetModel.RETRY_AFTER_FAILURE_MS - 1))
+        assertTrue(failed.needsFetch(1_000 + WidgetModel.RETRY_AFTER_FAILURE_MS))
+
+        // A missing 1D sparkline counts too; an empty watchlist never asks.
+        assertTrue(model(MarketCache().withQuotes(listOf(quote)), ChartRange.D1).needsFetch(0))
+        assertFalse(WidgetModel.build(CacheSnapshot(emptyList(), base), null, ChartRange.D5).needsFetch(0))
     }
 
     @Test

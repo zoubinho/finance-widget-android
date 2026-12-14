@@ -70,6 +70,22 @@ responses, fetched by the app itself.
 The emulator image runs the Pixel Launcher, but its grid, density and touch handling are not your
 phone's, so it does not replace the device check below.
 
+## Phase 4.1: ranges other than 1D (fix)
+
+Reported on the Fold: 1D showed a chart, 5D / 1M / 1Y showed "No chart data". 1D is filled by the
+15-minute list refresh; the other ranges only by the fetch a tap starts, and that job was the only
+one with a network constraint, which Android can hold back on a phone (Data Saver, VPNs, background
+network rules) while it runs at once on the emulator. Now:
+
+- Taps and "Refresh now" run without a network constraint; the worker checks the network itself.
+- The widget asks for any chart it shows but has no data for (new widget, default range changed,
+  job held back), and says what is happening: "Loading 5D chart…", or "5D chart did not load" with
+  the reason (No connection, rate limit, HTTP error, Data Saver…). A failure is retried after 5 min,
+  or at once by tapping the chip.
+
+- [ ] Tap 5D, 1M, 1Y on two or three symbols: each chart appears within a few seconds.
+- [ ] If one does not: note the text in the chart area, and the "Last error" line in the app.
+
 ## Phase 4 device checklist
 
 Open the app (or tap ✎ on the widget):
@@ -119,7 +135,10 @@ Phase 1 checks still apply: in-place focus, highlights, 2×2 cycling, two widget
 - **Widget** renders only from the local cache (`CacheSnapshot`); it never touches the network.
   While a widget session is alive it re-renders by itself when the cache changes.
 - **Taps** write per-widget state (Glance `PreferencesGlanceStateDefinition`), re-render from cache,
-  then enqueue an expedited `RefreshFocusWorker` for that symbol and range.
+  then enqueue an expedited `RefreshFocusWorker` for that symbol and range. It has no network
+  constraint: it checks the network itself, records why a fetch failed (shown in the chart area)
+  and retries 10, 20, 30 s later. A widget that shows a chart with no data and no recent failure
+  enqueues the same job itself, so every path to an uncached range ends in a fetch.
 - **`ListRefreshWorker`** runs every 15 min (and once on placement, boot, and "Refresh now"): list
   quotes for symbols whose exchange is open or has just closed (FX, crypto and futures always), then
   the focused series of every widget, then a re-render. It has no network constraint, so offline it

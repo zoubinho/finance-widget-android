@@ -1,6 +1,7 @@
 package dev.marketwidget.data
 
 import dev.marketwidget.model.ChartRange
+import dev.marketwidget.model.FetchFailure
 import dev.marketwidget.model.PriceSeries
 import dev.marketwidget.model.Quote
 
@@ -13,6 +14,9 @@ interface WidgetDataSource {
     fun watchlist(): List<String>
     fun quote(symbol: String): Quote?
     fun series(symbol: String, range: ChartRange): PriceSeries?
+
+    /** Why the last fetch of this (symbol, range) failed, if it has not succeeded since. */
+    fun failure(symbol: String, range: ChartRange): FetchFailure? = null
 }
 
 /** Next symbol after [current], wrapping around. Unknown or null [current] gives the first. */

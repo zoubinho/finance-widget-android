@@ -4,6 +4,7 @@ import dev.marketwidget.data.MarketHours
 import dev.marketwidget.data.WidgetDataSource
 import dev.marketwidget.data.resolveFocus
 import dev.marketwidget.model.ChartRange
+import dev.marketwidget.model.FetchFailure
 import dev.marketwidget.model.PriceSeries
 import dev.marketwidget.model.Quote
 
@@ -20,7 +21,23 @@ data class WidgetModel(
     val sparkline: PriceSeries?,
     /** Focused quote older than 30 min while its market trades: the panel is greyed out. */
     val stale: Boolean = false,
+    /** Why [series] / [sparkline] is missing, when its last fetch failed. */
+    val seriesFailure: FetchFailure? = null,
+    val sparklineFailure: FetchFailure? = null,
 ) {
+    /**
+     * Whether this widget should ask for its focused chart: it shows a series it has no data for,
+     * and has not just failed to get it (a failure is retried after [RETRY_AFTER_FAILURE_MS], or
+     * at once by tapping the chip). Covers every way a widget can land on an uncached range: a
+     * chip tap whose job was held back, the app's default range, a pruned cache, a new widget.
+     */
+    fun needsFetch(nowMillis: Long): Boolean {
+        if (focusedSymbol == null) return false
+        fun missing(s: PriceSeries?, f: FetchFailure?) =
+            s == null && (f == null || nowMillis - f.atMillis >= RETRY_AFTER_FAILURE_MS)
+        return missing(series, seriesFailure) || missing(sparkline, sparklineFailure)
+    }
+
     /** Exchange time of the focused price (fetch time if the provider gave none). */
     val asOfMillis: Long? get() = focused?.asOfMillis
 
@@ -42,8 +59,12 @@ data class WidgetModel(
                 series = focus?.let { source.series(it, range) },
                 sparkline = focus?.let { source.series(it, ChartRange.D1) },
                 stale = focus != null && MarketHours.isStale(focus, focused, nowMillis),
+                seriesFailure = focus?.let { source.failure(it, range) },
+                sparklineFailure = focus?.let { source.failure(it, ChartRange.D1) },
             )
         }
+
+        const val RETRY_AFTER_FAILURE_MS = 5 * 60_000L
     }
 }
 

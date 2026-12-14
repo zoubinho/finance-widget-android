@@ -119,7 +119,8 @@ class MarketRepository private constructor(context: Context) {
 
     /**
      * Fetch the quote and 1D series for [symbol], plus the [range] series when it is not 1D.
-     * Skips the network when the cache is younger than [freshForMs] of each range.
+     * Skips the network when the cache is younger than [freshForMs] of each range. A failure is
+     * recorded against each range it was fetching, so the widget can say why a chart is missing.
      */
     suspend fun refreshFocus(symbol: String, range: ChartRange, force: Boolean = false): Outcome {
         val now = clock()
@@ -129,14 +130,26 @@ class MarketRepository private constructor(context: Context) {
                 (r == ChartRange.D1 && isStale(snap.quote(symbol)?.fetchedAtMillis, r, now))
         }
         if (needed.isEmpty()) return Outcome.FRESH
-        return guarded("focus $symbol ${range.label}") {
+        return guarded("focus $symbol ${range.label}", onFailure = { reason -> recordFailure(symbol, needed, reason) }) {
             val fetched = needed.map { provider.quote(symbol, it) }
             // Only the 1D response carries the day's previous close, so only it updates the quote.
             val quotes = fetched.filter { it.series.range == ChartRange.D1 }.map { it.quote }
-            store.updateCache { it.withQuotes(quotes).withSeries(fetched.map { f -> f.series }) }
+            val empty = fetched.map { it.series }.filter { it.points.isEmpty() }
+            store.updateCache { cache ->
+                empty.fold(cache.withQuotes(quotes).withSeries(fetched.map { f -> f.series })) { c, s ->
+                    c.withFailure(symbol, s.range, "Yahoo sent no ${s.range.label} prices", clock())
+                }
+            }
             status.onSuccess(clock())
-            "$symbol ${needed.joinToString(",") { it.label }}"
+            "$symbol ${needed.joinToString(",") { it.label }}" +
+                if (empty.isEmpty()) "" else " (empty: ${empty.joinToString(",") { it.range.label }})"
         }
+    }
+
+    /** Record a focus fetch that could not start or failed (offline, rate limited, server error). */
+    suspend fun recordFailure(symbol: String, ranges: Collection<ChartRange>, reason: String) {
+        val now = clock()
+        store.updateCache { cache -> ranges.fold(cache) { c, r -> c.withFailure(symbol, r, reason, now) } }
     }
 
     /** Refresh list quotes (and their 1D series) for [symbols]. */
@@ -150,10 +163,15 @@ class MarketRepository private constructor(context: Context) {
         }
     }
 
-    private suspend fun guarded(what: String, block: suspend () -> String): Outcome {
+    private suspend fun guarded(
+        what: String,
+        onFailure: suspend (reason: String) -> Unit = {},
+        block: suspend () -> String,
+    ): Outcome {
         val now = clock()
         if (status.isRateLimited(now)) {
             Log.i(TAG, "$what: skipped, rate limited until ${status.rateLimitedUntil}")
+            onFailure("Paused after a Yahoo rate limit")
             return Outcome.RATE_LIMITED
         }
         return try {
@@ -164,14 +182,19 @@ class MarketRepository private constructor(context: Context) {
         } catch (e: RateLimitedException) {
             status.onRateLimited(clock(), e.retryAfterSec)
             Log.w(TAG, "$what: HTTP 429, backing off")
+            onFailure("Yahoo rate limit (HTTP 429)")
             Outcome.RATE_LIMITED
         } catch (e: IOException) {
-            status.onError(clock(), YahooQuoteProvider.describe(e))
-            Log.w(TAG, "$what: ${YahooQuoteProvider.describe(e)}")
+            val reason = YahooQuoteProvider.describe(e)
+            status.onError(clock(), reason)
+            Log.w(TAG, "$what: $reason")
+            onFailure(reason)
             Outcome.NETWORK_ERROR
         } catch (e: Exception) {
-            status.onError(clock(), YahooQuoteProvider.describe(e))
-            Log.w(TAG, "$what: ${YahooQuoteProvider.describe(e)}")
+            val reason = YahooQuoteProvider.describe(e)
+            status.onError(clock(), reason)
+            Log.w(TAG, "$what: $reason")
+            onFailure(reason)
             Outcome.FAILED
         }
     }

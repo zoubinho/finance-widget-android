@@ -2,6 +2,7 @@ package dev.marketwidget.data.store
 
 import dev.marketwidget.data.WidgetDataSource
 import dev.marketwidget.model.ChartRange
+import dev.marketwidget.model.FetchFailure
 import dev.marketwidget.model.PriceSeries
 import dev.marketwidget.model.Quote
 import dev.marketwidget.model.SeriesPoint
@@ -69,12 +70,20 @@ data class StoredSeries(
 data class MarketCache(
     val quotes: Map<String, Quote> = emptyMap(),
     val series: Map<String, StoredSeries> = emptyMap(),
+    /** Last failed fetch per (symbol, range) since its last success. Absent in older caches. */
+    val failures: Map<String, FetchFailure> = emptyMap(),
 ) {
     fun withQuotes(fresh: List<Quote>): MarketCache =
         copy(quotes = quotes + fresh.map { it.symbol to mergeQuote(quotes[it.symbol], it) })
 
-    fun withSeries(fresh: List<PriceSeries>): MarketCache =
-        copy(series = series + fresh.filter { it.points.isNotEmpty() }.map { key(it.symbol, it.range) to StoredSeries.of(it) })
+    /** Stores non-empty series and clears their recorded failures. */
+    fun withSeries(fresh: List<PriceSeries>): MarketCache {
+        val stored = fresh.filter { it.points.isNotEmpty() }.associate { key(it.symbol, it.range) to StoredSeries.of(it) }
+        return copy(series = series + stored, failures = failures - stored.keys)
+    }
+
+    fun withFailure(symbol: String, range: ChartRange, reason: String, atMillis: Long): MarketCache =
+        copy(failures = failures + (key(symbol, range) to FetchFailure(reason, atMillis)))
 
     /** Drop data for symbols no longer on the watchlist. */
     fun retainOnly(symbols: Collection<String>): MarketCache {
@@ -82,6 +91,7 @@ data class MarketCache(
         return MarketCache(
             quotes = quotes.filterKeys { it in keep },
             series = series.filterKeys { it.substringBeforeLast('|') in keep },
+            failures = failures.filterKeys { it.substringBeforeLast('|') in keep },
         )
     }
 
@@ -120,6 +130,8 @@ data class CacheSnapshot(val symbols: List<String>, val cache: MarketCache) : Wi
     override fun quote(symbol: String): Quote? = cache.quotes[symbol]
     override fun series(symbol: String, range: ChartRange): PriceSeries? =
         cache.series[MarketCache.key(symbol, range)]?.toPriceSeries(symbol, range)
+    override fun failure(symbol: String, range: ChartRange): FetchFailure? =
+        cache.failures[MarketCache.key(symbol, range)]
 
     companion object {
         val Empty = CacheSnapshot(emptyList(), MarketCache())

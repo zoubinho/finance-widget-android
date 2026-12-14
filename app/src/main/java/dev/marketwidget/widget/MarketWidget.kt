@@ -3,6 +3,7 @@ package dev.marketwidget.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.datastore.preferences.core.Preferences
@@ -42,6 +43,13 @@ class MarketWidget : GlanceAppWidget() {
                 storedFocus = prefs[WidgetKeys.FocusedSymbol],
                 range = prefs.rangeOr(settings.defaultRange),
             )
+            // Ask for a chart this widget shows but has no data for. KEEP de-duplicates the job
+            // across sizes and recompositions; a recorded failure holds it back for 5 minutes.
+            val fetch = model.needsFetch(System.currentTimeMillis())
+            LaunchedEffect(model.focusedSymbol, model.range, fetch) {
+                val symbol = model.focusedSymbol
+                if (fetch && symbol != null) RefreshScheduler.refreshFocus(context, symbol, model.range)
+            }
             val colors = WidgetTheme.colorsFor(settings.theme)
             CompositionLocalProvider(
                 LocalMarketPalette provides MarketPalette.of(settings.theme),

@@ -66,6 +66,25 @@ class MarketCacheTest {
     }
 
     @Test
+    fun `a failure shows until that series arrives, and is pruned with its symbol`() {
+        val cache = MarketCache().withFailure("AAPL", ChartRange.D5, "No connection", 7)
+        val snap = CacheSnapshot(listOf("AAPL"), cache)
+        assertEquals("No connection", snap.failure("AAPL", ChartRange.D5)?.reason)
+        assertNull(snap.failure("AAPL", ChartRange.M1))
+
+        // A 1D series does not clear the 5D failure; the 5D series does.
+        val d1 = PriceSeries("AAPL", ChartRange.D1, listOf(SeriesPoint(1, 1.0)), null, 8)
+        val d5 = PriceSeries("AAPL", ChartRange.D5, listOf(SeriesPoint(1, 1.0), SeriesPoint(2, 2.0)), null, 9)
+        assertEquals(7L, cache.withSeries(listOf(d1)).failures.getValue("AAPL|D5").atMillis)
+        assertEquals(emptyMap<String, Any>(), cache.withSeries(listOf(d5)).failures)
+        // An empty series is not stored, so it does not clear the failure either.
+        val empty = PriceSeries("AAPL", ChartRange.D5, emptyList(), null, 9)
+        assertEquals(1, cache.withSeries(listOf(empty)).failures.size)
+
+        assertEquals(MarketCache(), cache.retainOnly(listOf("MC.PA")))
+    }
+
+    @Test
     fun `freshness window per range`() {
         assertEquals(true, MarketRepository.isStale(null, ChartRange.D1, 0))
         assertEquals(false, MarketRepository.isStale(0, ChartRange.D1, 59_000))
@@ -78,6 +97,7 @@ class MarketCacheTest {
         val old = """{"quotes":{},"series":{"AAPL|D1":{"t":[1,2],"c":[1.0,2.0],"fetchedAtMillis":5}}}"""
         val cache = storeJson.decodeFromString(MarketCache.serializer(), old)
         assertNull(cache.series.getValue("AAPL|D1").s0)
+        assertEquals(emptyMap<String, Any>(), cache.failures) // phase 4 caches have no failures
         val settings = storeJson.decodeFromString(AppSettings.serializer(), """{"theme":"SEPIA"}""")
         assertEquals(ThemeMode.SYSTEM, settings.theme)
         assertEquals(ThemeMode.DARK, storeJson.decodeFromString(AppSettings.serializer(), """{"theme":"DARK"}""").theme)
